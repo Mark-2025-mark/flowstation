@@ -3156,11 +3156,11 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
             <label class="h-flabel" data-i18n="ast_password">Password</label>
             <input type="password" id="ast-password" class="form-input" autocomplete="new-password" spellcheck="false" oninput="astPasswordDirty=true">
             <label class="h-flabel" data-i18n="ast_domain">SIP domain</label>
-            <input type="text" id="ast-from-domain" class="form-input" placeholder="pbx.example.com">
+            <input type="text" id="ast-from-domain" class="form-input" placeholder="sip.domain.com">
             <label class="h-flabel" data-i18n="ast_realm">Auth realm</label>
-            <input type="text" id="ast-realm" class="form-input" placeholder="pbx.example.com">
+            <input type="text" id="ast-realm" class="form-input" placeholder="sip.domain.com">
             <label class="h-flabel" data-i18n="ast_remote_host">SIP server</label>
-            <input type="text" id="ast-remote-host" class="form-input" placeholder="pbx.example.com">
+            <input type="text" id="ast-remote-host" class="form-input" placeholder="sip.domain.com">
             <label class="h-flabel" data-i18n="ast_remote_port">SIP port</label>
             <input type="number" id="ast-remote-port" class="form-input" min="1" max="65535" placeholder="5060">
             <label class="h-flabel" data-i18n="ast_outbound_proxy_host">Outbound proxy (optional)</label>

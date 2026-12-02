@@ -852,16 +852,16 @@ voice_service = true
 # rtp_port_max = 30100
 # bind_addr = "0.0.0.0"
 # bind_port = 5062
-# remote_host = "pbx.example.com"
+# remote_host = "sip.domain.com"
 # remote_port = 5060
 # outbound_proxy_host = ""
 # outbound_proxy_port = 5060
 # contact_host = "192.168.1.50"
-# from_domain = "pbx.example.com"
+# from_domain = "sip.domain.com"
 # local_user = "1001"
 # auth_user = "1001"
 # password = ""
-# realm = "pbx.example.com"
+# realm = "sip.domain.com"
 
 ###############################################################################
 # OPTIONAL: PMR / UHF FM repeater (SXceiver 70 cm). Dashboard → PMR Repeater.
