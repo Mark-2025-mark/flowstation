@@ -1,3 +1,4 @@
+pub mod aioc;
 pub mod asterisk;
 pub mod callsign;
 pub mod dapnet;

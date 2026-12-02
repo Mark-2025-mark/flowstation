@@ -455,6 +455,12 @@ usb_vid = "1209"
 usb_pid = "7388"
 hangtime_ms = 1000
 parallel_with_tetra = true
+bridge_tetra_local = false
+bridge_analog_to_tetra = true
+bridge_tetra_to_analog = true
+bridge_local_only = true
+bridge_issi = 900001
+bridge_gssi = 0
 
 [dapnet]
 enabled = true
@@ -564,6 +570,9 @@ sds_queue_critical = 128
         assert_eq!(cfg.aioc.mode, "parrot");
         assert_eq!(cfg.aioc.usb_vid, "1209");
         assert!(cfg.aioc.parallel_with_tetra);
+        assert!(!cfg.aioc.bridge_tetra_local);
+        assert!(cfg.aioc.bridge_local_only);
+        assert_eq!(cfg.aioc.bridge_issi, 900_001);
         assert!(cfg.dapnet.enabled);
         assert!(cfg.dapnet.rwth_core_enabled);
         assert_eq!(cfg.dapnet.callout_incident_base, 2);

@@ -886,11 +886,13 @@ voice_service = true
 # OPTIONAL: USB AIOC walkie bridge (G1LRO / skuep All-In-One Cable).
 # ALSA audio + HID CM108 PTT/COS + ttyACM. Separate from SXceiver — can run in
 # parallel with TETRA unless parallel_with_tetra = false (then use front-end switch).
+# Local TETRA ↔ analog bridge: dashboard "AIOC Walkie" checkboxes; never Brew/net.
+# Live audio path still needs ALSA+ACELP follow-up (--features asterisk).
 # See contrib/aioc/README.md and: sudo bash contrib/aioc/install-aioc-pi.sh
 #
 # [aioc]
 # enabled = false
-# mode = "parrot"                 # listen | parrot | beacon | tail_test
+# mode = "parrot"                 # listen | parrot | beacon | tail_test | bridge
 # ptt_method = "cm108"            # or "serial" (DTR/RTS on ttyACM)
 # cos_source = "hw"               # hw | vox | none
 # alsa_device = ""                # empty = auto
@@ -902,5 +904,11 @@ voice_service = true
 # tail_test_interval_secs = 0     # scheduled repeater cola/tail probe
 # tail_test_tx_ms = 1500
 # tail_listen_ms = 4000
-# parallel_with_tetra = true
+# parallel_with_tetra = true      # USB path separate from SXceiver
+# bridge_tetra_local = false      # master: local TETRA ↔ AIOC audio
+# bridge_analog_to_tetra = true   # VHF/analog RX → local TETRA group
+# bridge_tetra_to_analog = true   # local TETRA RX → HT TX via AIOC
+# bridge_local_only = true        # forced true when bridging (no Brew/internet)
+# bridge_issi = 900001            # virtual talker ISSI on the cell
+# bridge_gssi = 0                 # required (>0) when bridge_tetra_local = true
 

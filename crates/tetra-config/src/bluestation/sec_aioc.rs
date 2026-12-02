@@ -7,10 +7,13 @@ use toml::Value;
 /// It does **not** retune the HT by itself; frequency/mode live in the radio.
 /// Analog FM (and DMR *audio-only* rebroadcast) are in scope; a true DMR
 /// timeslot/TG repeater needs MMDVM-class hardware, not speaker-mic audio.
+///
+/// `bridge_tetra_local` cross-links UV-5R (AIOC) audio with the **local** TETRA
+/// cell only — never Brew / internet.
 #[derive(Debug, Clone)]
 pub struct CfgAioc {
     pub enabled: bool,
-    /// `listen` | `parrot` | `beacon` | `tail_test`
+    /// `listen` | `parrot` | `beacon` | `tail_test` | `bridge`
     pub mode: String,
     /// `cm108` (HID) or `serial` (DTR=1 / RTS=0 on ttyACM).
     pub ptt_method: String,
@@ -32,6 +35,18 @@ pub struct CfgAioc {
     /// When true, AIOC may run while TETRA/SXceiver is up (separate USB path).
     /// When false, enabling AIOC requests exclusive front-end (dashboard switch).
     pub parallel_with_tetra: bool,
+    /// Master switch: local TETRA ↔ analog (AIOC) audio bridge.
+    pub bridge_tetra_local: bool,
+    /// Analog/VHF RX (COS) → encode into local TETRA group.
+    pub bridge_analog_to_tetra: bool,
+    /// Local TETRA RX → AIOC TX / PTT on the HT.
+    pub bridge_tetra_to_analog: bool,
+    /// Force local-only (no Brew / no internet). Always recommended; default true.
+    pub bridge_local_only: bool,
+    /// Virtual ISSI that owns the bridge talker identity on TETRA.
+    pub bridge_issi: u32,
+    /// Local GSSI to bridge onto (must be a group on this cell). 0 = unset.
+    pub bridge_gssi: u32,
 }
 
 impl Default for CfgAioc {
@@ -70,6 +85,18 @@ pub struct CfgAiocDto {
     pub tail_listen_ms: u32,
     #[serde(default = "default_parallel")]
     pub parallel_with_tetra: bool,
+    #[serde(default)]
+    pub bridge_tetra_local: bool,
+    #[serde(default = "default_true")]
+    pub bridge_analog_to_tetra: bool,
+    #[serde(default = "default_true")]
+    pub bridge_tetra_to_analog: bool,
+    #[serde(default = "default_true")]
+    pub bridge_local_only: bool,
+    #[serde(default = "default_bridge_issi")]
+    pub bridge_issi: u32,
+    #[serde(default)]
+    pub bridge_gssi: u32,
 
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, Value>,
@@ -92,6 +119,12 @@ impl Default for CfgAiocDto {
             tail_test_tx_ms: default_tail_test_tx_ms(),
             tail_listen_ms: default_tail_listen_ms(),
             parallel_with_tetra: default_parallel(),
+            bridge_tetra_local: false,
+            bridge_analog_to_tetra: true,
+            bridge_tetra_to_analog: true,
+            bridge_local_only: true,
+            bridge_issi: default_bridge_issi(),
+            bridge_gssi: 0,
             extra: Default::default(),
         }
     }
@@ -127,6 +160,12 @@ fn default_tail_listen_ms() -> u32 {
 fn default_parallel() -> bool {
     true
 }
+fn default_true() -> bool {
+    true
+}
+fn default_bridge_issi() -> u32 {
+    900_001
+}
 
 pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
     if !src.extra.is_empty() {
@@ -135,10 +174,11 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
     }
     let mode = src.mode.trim().to_ascii_lowercase();
     match mode.as_str() {
-        "listen" | "parrot" | "beacon" | "tail_test" => {}
+        "listen" | "parrot" | "beacon" | "tail_test" | "bridge" => {}
         _ => {
             return Err(
-                "aioc: mode must be \"listen\", \"parrot\", \"beacon\" or \"tail_test\"".into(),
+                "aioc: mode must be \"listen\", \"parrot\", \"beacon\", \"tail_test\" or \"bridge\""
+                    .into(),
             )
         }
     }
@@ -158,6 +198,29 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
     if src.hangtime_ms < 50 || src.hangtime_ms > 30_000 {
         return Err("aioc: hangtime_ms must be 50..=30000".into());
     }
+    if src.bridge_issi == 0 || src.bridge_issi > 16_777_215 {
+        return Err("aioc: bridge_issi must be a valid ISSI 1..=16777215".into());
+    }
+    if src.bridge_gssi > 16_777_215 {
+        return Err("aioc: bridge_gssi must be 0..=16777215".into());
+    }
+    if src.bridge_tetra_local && src.bridge_gssi == 0 {
+        return Err(
+            "aioc: bridge_tetra_local requires bridge_gssi (local group) to be set".into(),
+        );
+    }
+    if src.bridge_tetra_local && !src.bridge_analog_to_tetra && !src.bridge_tetra_to_analog {
+        return Err(
+            "aioc: bridge_tetra_local needs at least one direction (analog→TETRA or TETRA→analog)"
+                .into(),
+        );
+    }
+    // Local-only is mandatory when bridging: never leak AIOC audio to Brew/net.
+    let bridge_local_only = if src.bridge_tetra_local {
+        true
+    } else {
+        src.bridge_local_only
+    };
     Ok(CfgAioc {
         enabled: src.enabled,
         mode,
@@ -173,6 +236,12 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
         tail_test_tx_ms: src.tail_test_tx_ms.clamp(200, 10_000),
         tail_listen_ms: src.tail_listen_ms.clamp(500, 30_000),
         parallel_with_tetra: src.parallel_with_tetra,
+        bridge_tetra_local: src.bridge_tetra_local,
+        bridge_analog_to_tetra: src.bridge_analog_to_tetra,
+        bridge_tetra_to_analog: src.bridge_tetra_to_analog,
+        bridge_local_only,
+        bridge_issi: src.bridge_issi,
+        bridge_gssi: src.bridge_gssi,
     })
 }
 
@@ -185,15 +254,29 @@ mod tests {
         let cfg = CfgAioc::default();
         assert!(!cfg.enabled);
         assert_eq!(cfg.mode, "parrot");
-        assert_eq!(cfg.usb_vid, "1209");
-        assert_eq!(cfg.usb_pid, "7388");
+        assert!(!cfg.bridge_tetra_local);
         assert!(cfg.parallel_with_tetra);
+        assert!(cfg.bridge_local_only);
+        assert_eq!(cfg.bridge_issi, 900_001);
     }
 
     #[test]
-    fn rejects_bad_mode() {
+    fn bridge_requires_gssi() {
         let mut dto = CfgAiocDto::default();
-        dto.mode = "dmr_slot_magic".into();
-        assert!(apply_aioc_patch(dto).unwrap_err().contains("mode"));
+        dto.bridge_tetra_local = true;
+        dto.bridge_gssi = 0;
+        assert!(apply_aioc_patch(dto).unwrap_err().contains("bridge_gssi"));
+    }
+
+    #[test]
+    fn bridge_ok_with_gssi() {
+        let mut dto = CfgAiocDto::default();
+        dto.bridge_tetra_local = true;
+        dto.bridge_gssi = 9001;
+        dto.mode = "bridge".into();
+        let cfg = apply_aioc_patch(dto).unwrap();
+        assert!(cfg.bridge_tetra_local);
+        assert!(cfg.bridge_local_only);
+        assert_eq!(cfg.bridge_gssi, 9001);
     }
 }

@@ -2295,6 +2295,10 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
       <span class="nav-icon" data-icon="rf"></span>
       <span class="nav-label" data-i18n="pmr">PMR Repeater</span>
     </div>
+    <div class="nav-item" onclick="showPage('aioc',this)" id="nav-aioc">
+      <span class="nav-icon" data-icon="rf"></span>
+      <span class="nav-label" data-i18n="aioc">AIOC Walkie</span>
+    </div>
     <div class="nav-item" onclick="showPage('dapnet',this)" id="nav-dapnet">
       <span class="nav-icon" data-icon="dapnet"></span>
       <span class="nav-label" data-i18n="dapnet">DAPNET</span>
@@ -3307,6 +3311,72 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
             <div style="margin-top:4px">RF: <code id="pmr-rf-status">—</code> · TETRA: <code id="pmr-tetra-status">—</code></div>
           </div>
           <div class="config-msg" id="pmr-msg"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── AIOC USB walkie (UV-5R) + local TETRA bridge ── -->
+    <div class="page" id="page-aioc">
+      <div class="section-label" data-i18n="integrations">Integrations</div>
+      <div class="hero">
+        <span class="hero-dot is-idle" id="aioc-hero-dot"></span>
+        <div class="hero-main">
+          <div class="hero-title" data-i18n="aioc_title">AIOC Walkie</div>
+          <div class="hero-sub" id="aioc-hero-sub">USB · UV-5R</div>
+        </div>
+        <div class="hero-metrics">
+          <span class="pill pill-idle" id="aioc-hero-pill">—</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title" data-i18n="aioc_title">AIOC Walkie</div>
+          <div class="card-actions">
+            <button class="btn btn-sm" onclick="loadAioc()"><span data-i18n="refresh">Refresh</span></button>
+            <button class="btn btn-sm btn-primary" onclick="saveAioc()"><span data-i18n="save">Save</span></button>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="sds-empty" style="margin:0 0 12px" data-i18n="aioc_help">USB AIOC (G1LRO) + Baofeng UV-5R. Parallel with TETRA by default. Optional local-only bridge: analog↔TETRA on this cell (no internet).</p>
+          <label class="sw-row">
+            <span class="sw-text" data-i18n="aioc_enable">Enable AIOC</span>
+            <span class="sw"><input type="checkbox" id="aioc-enabled"><i></i></span>
+          </label>
+          <label class="sw-row">
+            <span class="sw-text" data-i18n="aioc_parallel">Parallel with TETRA (USB separate)</span>
+            <span class="sw"><input type="checkbox" id="aioc-parallel" checked><i></i></span>
+          </label>
+          <label class="h-flabel" data-i18n="aioc_mode">Mode</label>
+          <select id="aioc-mode" class="form-input">
+            <option value="parrot">parrot</option>
+            <option value="listen">listen</option>
+            <option value="beacon">beacon</option>
+            <option value="tail_test">tail_test</option>
+            <option value="bridge">bridge</option>
+          </select>
+          <div class="section-label" style="margin-top:16px" data-i18n="aioc_bridge_section">Local TETRA ↔ analog bridge</div>
+          <label class="sw-row">
+            <span class="sw-text" data-i18n="aioc_bridge">Bridge TETRA ↔ AIOC (local only)</span>
+            <span class="sw"><input type="checkbox" id="aioc-bridge"><i></i></span>
+          </label>
+          <label class="sw-row">
+            <span class="sw-text" data-i18n="aioc_bridge_a2t">Analog / VHF RX → TETRA</span>
+            <span class="sw"><input type="checkbox" id="aioc-bridge-a2t" checked><i></i></span>
+          </label>
+          <label class="sw-row">
+            <span class="sw-text" data-i18n="aioc_bridge_t2a">TETRA RX → analog TX</span>
+            <span class="sw"><input type="checkbox" id="aioc-bridge-t2a" checked><i></i></span>
+          </label>
+          <label class="h-flabel" data-i18n="aioc_bridge_issi">Bridge ISSI (virtual)</label>
+          <input type="number" id="aioc-bridge-issi" class="form-input" min="1" max="16777215" value="900001">
+          <label class="h-flabel" data-i18n="aioc_bridge_gssi">Local GSSI (group)</label>
+          <input type="number" id="aioc-bridge-gssi" class="form-input" min="0" max="16777215" value="0">
+          <p class="sds-empty" style="margin:8px 0 0" data-i18n="aioc_bridge_note">Local only — never Brew/internet. Live audio needs ALSA+ACELP follow-up (asterisk feature build).</p>
+          <div style="margin-top:12px;font-size:13px;color:var(--muted)">
+            <div>USB: <code id="aioc-usb">—</code> · runtime: <code id="aioc-runtime">—</code></div>
+            <div style="margin-top:4px" id="aioc-probe-notes"></div>
+          </div>
+          <div class="config-msg" id="aioc-msg"></div>
         </div>
       </div>
     </div>
@@ -4379,7 +4449,7 @@ const LANGS={
   en:{
     bts_ip:'BTS IP',offline:'OFFLINE',online:'ONLINE',
     brew_online:'ONLINE',brew_offline:'OFFLINE',
-    stations:'Radios',calls:'Calls',lastheard:'Last Heard',log:'Log',rf:'RF',health:'Health',asterisk:'SIP Client',pmr:'PMR Repeater',pmr_title:'PMR Repeater',pmr_help:'UHF FM on the SXceiver (same antenna). Default parrot on PMR446 ch2: listen, then repeat on the same channel when you unkey (loro).',pmr_rf_note:'With exclusive RF: enable → TETRA off, loro NBFM on the channel (key, unkey, hangtime, repeat). Disable → TETRA back.',pmr_enable:'Enable PMR repeater',pmr_mode:'Mode',pmr_tx_ch:'TX / talk channel (PMR446)',pmr_rx_ch:'RX / listen channel (PMR446)',pmr_tx_hz:'TX Hz override (0 = channel)',pmr_rx_hz:'RX Hz override (0 = channel)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'Exclusive RF (pause TETRA when active)',pmr_resolved:'Resolved',pmr_saved:'✓ Saved',pmr_tetra_paused:'paused (loro on)',pmr_tetra_active:'active',dapnet:'DAPNET',echolink:'EchoLink',echolink_title:'EchoLink',meshcom:'MeshCom',meshcom_title:'MeshCom',geoalarm:'GeoAlarm',geoalarm_title:'GeoAlarm',config:'Config',
+    stations:'Radios',calls:'Calls',lastheard:'Last Heard',log:'Log',rf:'RF',health:'Health',asterisk:'SIP Client',pmr:'PMR Repeater',pmr_title:'PMR Repeater',pmr_help:'UHF FM on the SXceiver (same antenna). Default parrot on PMR446 ch2: listen, then repeat on the same channel when you unkey (loro).',pmr_rf_note:'With exclusive RF: enable → TETRA off, loro NBFM on the channel (key, unkey, hangtime, repeat). Disable → TETRA back.',pmr_enable:'Enable PMR repeater',pmr_mode:'Mode',pmr_tx_ch:'TX / talk channel (PMR446)',pmr_rx_ch:'RX / listen channel (PMR446)',pmr_tx_hz:'TX Hz override (0 = channel)',pmr_rx_hz:'RX Hz override (0 = channel)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'Exclusive RF (pause TETRA when active)',pmr_resolved:'Resolved',pmr_saved:'✓ Saved',pmr_tetra_paused:'paused (loro on)',pmr_tetra_active:'active',aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC (G1LRO) + Baofeng UV-5R. Parallel with TETRA by default. Optional local-only bridge: analog↔TETRA on this cell (no internet).',aioc_enable:'Enable AIOC',aioc_parallel:'Parallel with TETRA (USB separate)',aioc_mode:'Mode',aioc_bridge_section:'Local TETRA ↔ analog bridge',aioc_bridge:'Bridge TETRA ↔ AIOC (local only)',aioc_bridge_a2t:'Analog / VHF RX → TETRA',aioc_bridge_t2a:'TETRA RX → analog TX',aioc_bridge_issi:'Bridge ISSI (virtual)',aioc_bridge_gssi:'Local GSSI (group)',aioc_bridge_note:'Local only — never Brew/internet. Live audio needs ALSA+ACELP follow-up (asterisk feature build).',aioc_saved:'✓ Saved',dapnet:'DAPNET',echolink:'EchoLink',echolink_title:'EchoLink',meshcom:'MeshCom',meshcom_title:'MeshCom',geoalarm:'GeoAlarm',geoalarm_title:'GeoAlarm',config:'Config',
     sdslog:'SDS Log',th_dir:'Dir',th_from:'From',th_to:'To',th_message:'Message',no_sds:'No SDS messages yet',sds_refresh:'Refresh',
     rf_freq:'Center freq',rf_rate:'Sample rate',rf_rms:'RMS',rf_peak:'Peak',rf_age:'Snapshot',
     rf_waiting:'waiting…',rf_live:'live',rf_stale:'stale',
@@ -4723,6 +4793,7 @@ const LANGS={
     whitelist_help:'Cuando la lista está vacía, cualquier radio puede registrarse (red abierta). Con entradas, solo se aceptan los ISSI listados; el resto se rechazan. Los cambios se aplican al instante y persisten tras reiniciar.',
     asterisk:'Cliente SIP',asterisk_title:'Cliente SIP (PBX)',ast_install:'Instalar',ast_install_title:'Instalar cliente SIP',
     pmr:'Repetidor PMR',pmr_title:'Repetidor PMR',pmr_help:'FM UHF en el SXceiver (misma antena). Por defecto loro en PMR446 ch2: escucha y, al soltar PTT, repite en el mismo canal.',pmr_rf_note:'Con RF exclusivo: activar → TETRA off, loro NBFM en el canal (PTT, soltar, hangtime, repite). Desactivar → vuelve TETRA.',pmr_enable:'Activar repetidor PMR',pmr_mode:'Modo',pmr_tx_ch:'Canal TX / hablar (PMR446)',pmr_rx_ch:'Canal RX / escuchar (PMR446)',pmr_tx_hz:'TX Hz (0 = canal)',pmr_rx_hz:'RX Hz (0 = canal)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'RF exclusivo (pausar TETRA al activar)',pmr_resolved:'Resuelto',pmr_saved:'✓ Guardado',pmr_tetra_paused:'pausado (loro on)',pmr_tetra_active:'activo',
+    aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC (G1LRO) + Baofeng UV-5R. En paralelo con TETRA por defecto. Puente opcional solo local: analógico↔TETRA en esta celda (sin internet).',aioc_enable:'Activar AIOC',aioc_parallel:'Paralelo con TETRA (USB aparte)',aioc_mode:'Modo',aioc_bridge_section:'Puente local TETRA ↔ analógico',aioc_bridge:'Puente TETRA ↔ AIOC (solo local)',aioc_bridge_a2t:'RX analógico / VHF → TETRA',aioc_bridge_t2a:'RX TETRA → TX analógico',aioc_bridge_issi:'ISSI del puente (virtual)',aioc_bridge_gssi:'GSSI local (grupo)',aioc_bridge_note:'Solo local — nunca Brew/internet. Audio en vivo necesita ALSA+ACELP (build con feature asterisk).',aioc_saved:'✓ Guardado',
     ast_account:'Cuenta SIP (estilo Zoiper)',ast_enable:'Activar cliente SIP (registrarse como extensión PBX)',
     ast_install_confirm:'¿Instalar el cliente SIP ahora?\n\nCompila tetra-codec y reconstruye FlowStation con soporte SIP (15–40 min en una Pi 3B+). La estación se reinicia al terminar. Las llamadas de grupo, Brew y SDS se conservan.',
     ast_saved_restart:'✓ Guardado — reiniciando para aplicar',ast_need_install:'Guardado. Pulsa Instalar para compilar el puente SIP.',
@@ -5019,6 +5090,7 @@ function showPage(name,el){
   if(name==='health'){loadHealthIntegrations();}
   if(name==='asterisk'){loadAsteriskStatus();loadSnomNotify();}
   if(name==='pmr'){loadPmr();}
+  if(name==='aioc'){loadAioc();}
   if(name==='dapnet'){loadDapnet();loadDapnetLog();}
   if(name==='geoalarm'){loadGeoalarm();}
   if(name==='config'){loadConfig();loadWhitelist();loadWx();}
@@ -7114,6 +7186,63 @@ async function savePmr(){
     setPmrMsg(d.message||t('pmr_saved')||t('saved'),true);
     loadPmr();
   }catch{setPmrMsg(t('conn_error'),false);}
+}
+
+// ── AIOC USB walkie + local TETRA bridge ────────────────────────────────────
+function setAiocMsg(txt,ok){const el=document.getElementById('aioc-msg');if(!el)return;el.textContent=txt;el.style.color=ok?'var(--accent)':'var(--danger)';setTimeout(()=>{if(el.textContent===txt)el.textContent='';},5000);}
+async function loadAioc(){
+  try{
+    const r=await fetch('/api/aioc');
+    if(!r.ok){setAiocMsg(t('conn_error'),false);return;}
+    const d=await r.json();
+    const setChk=(id,v)=>{const el=document.getElementById(id);if(el)el.checked=!!v;};
+    const setVal=(id,v)=>{const el=document.getElementById(id);if(el)el.value=v;};
+    setChk('aioc-enabled',d.enabled);
+    setChk('aioc-parallel',d.parallel_with_tetra!==false);
+    setVal('aioc-mode',d.mode||'parrot');
+    setChk('aioc-bridge',d.bridge_tetra_local);
+    setChk('aioc-bridge-a2t',d.bridge_analog_to_tetra!==false);
+    setChk('aioc-bridge-t2a',d.bridge_tetra_to_analog!==false);
+    setVal('aioc-bridge-issi',d.bridge_issi||900001);
+    setVal('aioc-bridge-gssi',d.bridge_gssi||0);
+    const usb=document.getElementById('aioc-usb');
+    if(usb) usb.textContent=(d.probe&&d.probe.usb_present)?(d.probe.vid_pid||'present'):'not found';
+    const rt=document.getElementById('aioc-runtime');
+    if(rt) rt.textContent=d.audio_runtime||'scaffold';
+    const notes=document.getElementById('aioc-probe-notes');
+    if(notes){
+      const n=(d.probe&&d.probe.notes)||[];
+      notes.textContent=Array.isArray(n)?n.join(' · '):(n||'');
+    }
+    const pill=document.getElementById('aioc-hero-pill');
+    const dot=document.getElementById('aioc-hero-dot');
+    const sub=document.getElementById('aioc-hero-sub');
+    const usbOk=!!(d.probe&&d.probe.usb_present);
+    if(pill){pill.textContent=d.enabled?(d.bridge_tetra_local?'bridge':'on'):'off';pill.className='pill '+(d.enabled?(usbOk?'pill-ok':'pill-warn'):'pill-idle');}
+    if(dot){dot.className='hero-dot '+(d.enabled?(usbOk?'is-ok':'is-warn'):'is-idle');}
+    if(sub){sub.textContent=(d.enabled?((d.mode||'')+(d.parallel_with_tetra!==false?' · parallel':' · exclusive')+(d.bridge_tetra_local?' · local bridge':'')):'USB · UV-5R');}
+  }catch{setAiocMsg(t('conn_error'),false);}
+}
+async function saveAioc(){
+  const body={
+    enabled:!!document.getElementById('aioc-enabled')?.checked,
+    mode:document.getElementById('aioc-mode')?.value||'parrot',
+    parallel_with_tetra:!!document.getElementById('aioc-parallel')?.checked,
+    bridge_tetra_local:!!document.getElementById('aioc-bridge')?.checked,
+    bridge_analog_to_tetra:!!document.getElementById('aioc-bridge-a2t')?.checked,
+    bridge_tetra_to_analog:!!document.getElementById('aioc-bridge-t2a')?.checked,
+    bridge_local_only:true,
+    bridge_issi:parseInt(document.getElementById('aioc-bridge-issi')?.value)||900001,
+    bridge_gssi:parseInt(document.getElementById('aioc-bridge-gssi')?.value)||0
+  };
+  try{
+    const r=await fetch('/api/aioc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const txt=await r.text();
+    let d={}; try{d=JSON.parse(txt);}catch{d={message:txt};}
+    if(!r.ok){setAiocMsg(t('save_fail')+': '+(d.message||txt),false);return;}
+    setAiocMsg(d.note||t('aioc_saved')||t('saved'),true);
+    loadAioc();
+  }catch{setAiocMsg(t('conn_error'),false);}
 }
 
 // ── Telegram alerts ─────────────────────────────────────────────────────────

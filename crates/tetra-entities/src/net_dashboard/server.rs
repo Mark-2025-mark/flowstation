@@ -2792,6 +2792,13 @@ fn handle_connection(
     } else if req_line.contains("POST /api/pmr-repeater") {
         let (inner, body_str) = read_post_body(stream);
         serve_pmr_repeater_post(inner, &shared_config, &config_path, &body_str);
+    } else if req_line.contains("GET /api/aioc") {
+        let mut s = stream;
+        drain_http_headers(&mut s);
+        serve_aioc_get(s, &shared_config);
+    } else if req_line.contains("POST /api/aioc") {
+        let (inner, body_str) = read_post_body(stream);
+        serve_aioc_post(inner, &shared_config, &config_path, &body_str);
     } else if req_line.contains("GET /api/wx") {
         let mut buf = BufReader::new(stream);
         loop {
@@ -3907,6 +3914,150 @@ fn serve_whitelist_post(
 // ---------------------------------------------------------------------------
 // WX/METAR service config (dashboard-editable). See net_dashboard::wx_service.
 // ---------------------------------------------------------------------------
+
+/// GET /api/aioc — USB AIOC status + local TETRA bridge flags + USB probe.
+fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluestation::SharedConfig>) {
+    let aioc = match shared_config {
+        Some(cfg) => cfg.effective_aioc(),
+        None => tetra_config::bluestation::CfgAioc::default(),
+    };
+    let probe = crate::aioc::probe_aioc(&aioc);
+    let audio_runtime = "scaffold"; // ALSA/PTT loop lands in a follow-up PR
+    let body = serde_json::json!({
+        "enabled": aioc.enabled,
+        "mode": aioc.mode,
+        "parallel_with_tetra": aioc.parallel_with_tetra,
+        "bridge_tetra_local": aioc.bridge_tetra_local,
+        "bridge_analog_to_tetra": aioc.bridge_analog_to_tetra,
+        "bridge_tetra_to_analog": aioc.bridge_tetra_to_analog,
+        "bridge_local_only": aioc.bridge_local_only,
+        "bridge_issi": aioc.bridge_issi,
+        "bridge_gssi": aioc.bridge_gssi,
+        "hangtime_ms": aioc.hangtime_ms,
+        "ptt_method": aioc.ptt_method,
+        "cos_source": aioc.cos_source,
+        "usb_vid": aioc.usb_vid,
+        "usb_pid": aioc.usb_pid,
+        "audio_runtime": audio_runtime,
+        "probe": {
+            "usb_present": probe.usb_present,
+            "vid_pid": probe.vid_pid,
+            "hidraw": probe.hidraw_paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "tty_acm": probe.tty_acm_paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+            "alsa_cards": probe.alsa_cards,
+            "notes": probe.notes,
+        },
+        "note": "Local TETRA↔analog bridge is config/API-ready; live ALSA+ACELP path needs --features asterisk and a follow-up build."
+    });
+    http_json_response(stream, 200, &body.to_string());
+}
+
+/// POST /api/aioc — enable AIOC + local TETRA bridge checkboxes; persists to TOML.
+fn serve_aioc_post(
+    stream: TcpStream,
+    shared_config: &Option<tetra_config::bluestation::SharedConfig>,
+    config_path: &str,
+    body: &str,
+) {
+    use tetra_config::bluestation::sec_aioc::{CfgAiocDto, apply_aioc_patch};
+    use tetra_config::bluestation::AiocRuntimeOverride;
+
+    let json: serde_json::Value = match serde_json::from_str(body.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            http_response(stream, 400, &format!("Invalid JSON: {e}"));
+            return;
+        }
+    };
+    let Some(cfg) = shared_config else {
+        http_response(stream, 503, "Config not available");
+        return;
+    };
+
+    let cur = cfg.effective_aioc();
+    let as_bool = |k: &str, d: bool| json.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
+    let as_u32 = |k: &str, d: u32| json.get(k).and_then(|x| x.as_u64()).map(|n| n as u32).unwrap_or(d);
+    let mode = json
+        .get("mode")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| cur.mode.clone());
+
+    let mut dto = CfgAiocDto::default();
+    dto.enabled = as_bool("enabled", cur.enabled);
+    dto.mode = mode;
+    dto.ptt_method = cur.ptt_method.clone();
+    dto.cos_source = cur.cos_source.clone();
+    dto.alsa_device = cur.alsa_device.clone();
+    dto.usb_vid = cur.usb_vid.clone();
+    dto.usb_pid = cur.usb_pid.clone();
+    dto.hangtime_ms = as_u32("hangtime_ms", cur.hangtime_ms);
+    dto.beacon_interval_secs = cur.beacon_interval_secs;
+    dto.beacon_text = cur.beacon_text.clone();
+    dto.tail_test_interval_secs = cur.tail_test_interval_secs;
+    dto.tail_test_tx_ms = cur.tail_test_tx_ms;
+    dto.tail_listen_ms = cur.tail_listen_ms;
+    dto.parallel_with_tetra = as_bool("parallel_with_tetra", cur.parallel_with_tetra);
+    dto.bridge_tetra_local = as_bool("bridge_tetra_local", cur.bridge_tetra_local);
+    dto.bridge_analog_to_tetra = as_bool("bridge_analog_to_tetra", cur.bridge_analog_to_tetra);
+    dto.bridge_tetra_to_analog = as_bool("bridge_tetra_to_analog", cur.bridge_tetra_to_analog);
+    dto.bridge_local_only = true; // always local-only for the bridge
+    dto.bridge_issi = as_u32("bridge_issi", cur.bridge_issi);
+    dto.bridge_gssi = as_u32("bridge_gssi", cur.bridge_gssi);
+
+    let patched = match apply_aioc_patch(dto) {
+        Ok(c) => c,
+        Err(e) => {
+            http_response(stream, 400, &format!("Invalid AIOC setting: {e}"));
+            return;
+        }
+    };
+
+    let ov = AiocRuntimeOverride {
+        enabled: patched.enabled,
+        mode: patched.mode.clone(),
+        parallel_with_tetra: patched.parallel_with_tetra,
+        bridge_tetra_local: patched.bridge_tetra_local,
+        bridge_analog_to_tetra: patched.bridge_analog_to_tetra,
+        bridge_tetra_to_analog: patched.bridge_tetra_to_analog,
+        bridge_local_only: patched.bridge_local_only,
+        bridge_issi: patched.bridge_issi,
+        bridge_gssi: patched.bridge_gssi,
+        hangtime_ms: patched.hangtime_ms,
+    };
+
+    {
+        let mut state = cfg.state_write();
+        state.aioc_override = Some(ov.clone());
+    }
+
+    if let Err(e) = crate::net_dashboard::aioc::write_aioc_to_toml(config_path, &ov) {
+        tracing::warn!("Dashboard: AIOC applied at runtime but failed to persist: {}", e);
+        http_response(
+            stream,
+            200,
+            "Applied at runtime; failed to write config file (check permissions)",
+        );
+        return;
+    }
+
+    let body = serde_json::json!({
+        "ok": true,
+        "enabled": ov.enabled,
+        "mode": ov.mode,
+        "parallel_with_tetra": ov.parallel_with_tetra,
+        "bridge_tetra_local": ov.bridge_tetra_local,
+        "bridge_analog_to_tetra": ov.bridge_analog_to_tetra,
+        "bridge_tetra_to_analog": ov.bridge_tetra_to_analog,
+        "bridge_local_only": ov.bridge_local_only,
+        "bridge_issi": ov.bridge_issi,
+        "bridge_gssi": ov.bridge_gssi,
+        "audio_runtime": "scaffold",
+        "note": "Flags saved. Live audio bridge needs the ALSA+ACELP follow-up (build with --features asterisk)."
+    });
+    http_json_response(stream, 200, &body.to_string());
+}
 
 /// GET /api/pmr-repeater — dashboard switch + resolved PMR446 frequencies.
 fn serve_pmr_repeater_get(stream: TcpStream, shared_config: &Option<tetra_config::bluestation::SharedConfig>) {

@@ -252,6 +252,39 @@ pub struct WxRuntimeOverride {
     pub periodic_interval_secs: u64,
 }
 
+/// Runtime override for `[aioc]`, edited from the dashboard AIOC page.
+#[derive(Debug, Clone)]
+pub struct AiocRuntimeOverride {
+    pub enabled: bool,
+    pub mode: String,
+    pub parallel_with_tetra: bool,
+    pub bridge_tetra_local: bool,
+    pub bridge_analog_to_tetra: bool,
+    pub bridge_tetra_to_analog: bool,
+    pub bridge_local_only: bool,
+    pub bridge_issi: u32,
+    pub bridge_gssi: u32,
+    pub hangtime_ms: u32,
+}
+
+impl Default for AiocRuntimeOverride {
+    fn default() -> Self {
+        let base = crate::bluestation::CfgAioc::default();
+        Self {
+            enabled: base.enabled,
+            mode: base.mode,
+            parallel_with_tetra: base.parallel_with_tetra,
+            bridge_tetra_local: base.bridge_tetra_local,
+            bridge_analog_to_tetra: base.bridge_analog_to_tetra,
+            bridge_tetra_to_analog: base.bridge_tetra_to_analog,
+            bridge_local_only: base.bridge_local_only,
+            bridge_issi: base.bridge_issi,
+            bridge_gssi: base.bridge_gssi,
+            hangtime_ms: base.hangtime_ms,
+        }
+    }
+}
+
 /// Runtime override for `[pmr_repeater]`, edited from the dashboard switch.
 #[derive(Debug, Clone)]
 pub struct PmrRepeaterRuntimeOverride {
@@ -553,6 +586,8 @@ pub struct StackState {
     pub wx_override: Option<WxRuntimeOverride>,
     /// Runtime override for the PMR / UHF FM repeater (dashboard switch).
     pub pmr_repeater_override: Option<PmrRepeaterRuntimeOverride>,
+    /// Runtime override for the USB AIOC walkie bridge (dashboard).
+    pub aioc_override: Option<AiocRuntimeOverride>,
     /// Runtime override for Telegram alerts (dashboard editing). See TelegramRuntimeOverride.
     pub telegram_override: Option<TelegramRuntimeOverride>,
     /// Runtime override for DAPNET settings (dashboard editing). See DapnetRuntimeOverride.
@@ -744,6 +779,7 @@ impl Default for StackState {
             issi_whitelist_override: None,
             wx_override: None,
             pmr_repeater_override: None,
+            aioc_override: None,
             telegram_override: None,
             dapnet_override: None,
             geoalarm_override: None,
