@@ -11,6 +11,7 @@ use crate::bluestation::{CellInfoDto, CfgControlDto, NetInfoDto, apply_control_p
 
 use super::config::{StackConfig, StackMode};
 use super::sec_asterisk::{CfgAsteriskDto, apply_asterisk_patch};
+use super::sec_aioc::{CfgAiocDto, apply_aioc_patch};
 use super::sec_pmr_repeater::{CfgPmrRepeaterDto, apply_pmr_repeater_patch};
 use super::sec_brew::{CfgBrewDto, apply_brew_patch};
 use super::sec_dapnet::{CfgDapnetDto, apply_dapnet_patch};
@@ -232,6 +233,7 @@ pub fn from_toml_str(toml_str: &str) -> Result<StackConfig, Box<dyn std::error::
         brew: None,
         asterisk: apply_asterisk_patch(root.asterisk.unwrap_or_default())?,
         pmr_repeater: apply_pmr_repeater_patch(root.pmr_repeater.unwrap_or_default())?,
+        aioc: apply_aioc_patch(root.aioc.unwrap_or_default())?,
         dapnet: apply_dapnet_patch(root.dapnet.unwrap_or_default())?,
         geoalarm: apply_geoalarm_patch(root.geoalarm.unwrap_or_default())?,
         tpg2200_action: apply_tpg2200_action_patch(root.tpg2200_action.unwrap_or_default())?,
@@ -309,6 +311,7 @@ struct TomlConfigRoot {
     brew: Option<CfgBrewDto>,
     asterisk: Option<CfgAsteriskDto>,
     pmr_repeater: Option<CfgPmrRepeaterDto>,
+    aioc: Option<CfgAiocDto>,
     dapnet: Option<CfgDapnetDto>,
     geoalarm: Option<CfgGeoalarmDto>,
     tpg2200_action: Option<CfgTpg2200ActionDto>,
@@ -432,16 +435,26 @@ rtp_port_min = 30000
 rtp_port_max = 30100
 bind_addr = "0.0.0.0"
 bind_port = 5062
-remote_host = "127.0.0.1"
+remote_host = "sip.domain.com"
 remote_port = 5060
 outbound_proxy_host = ""
 outbound_proxy_port = 5060
-contact_host = "127.0.0.1"
-from_domain = "127.0.0.1"
+contact_host = "192.168.1.50"
+from_domain = "sip.domain.com"
 local_user = "flowstation"
 auth_user = "flowstation"
 password = ""
-realm = "asterisk"
+realm = "sip.domain.com"
+
+[aioc]
+enabled = false
+mode = "parrot"
+ptt_method = "cm108"
+cos_source = "hw"
+usb_vid = "1209"
+usb_pid = "7388"
+hangtime_ms = 1000
+parallel_with_tetra = true
 
 [dapnet]
 enabled = true
@@ -545,6 +558,12 @@ sds_queue_critical = 128
         assert_eq!(cfg.asterisk.service_numbers, vec!["600".to_string(), "601".to_string()]);
         assert!(cfg.asterisk.outbound_proxy_host.is_empty());
         assert_eq!(cfg.asterisk.outbound_proxy_port, 5060);
+        assert_eq!(cfg.asterisk.remote_host, "sip.domain.com");
+        assert_eq!(cfg.asterisk.contact_host, "192.168.1.50");
+        assert!(!cfg.aioc.enabled);
+        assert_eq!(cfg.aioc.mode, "parrot");
+        assert_eq!(cfg.aioc.usb_vid, "1209");
+        assert!(cfg.aioc.parallel_with_tetra);
         assert!(cfg.dapnet.enabled);
         assert!(cfg.dapnet.rwth_core_enabled);
         assert_eq!(cfg.dapnet.callout_incident_base, 2);

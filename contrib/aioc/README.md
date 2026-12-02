@@ -1,0 +1,67 @@
+# AIOC walkie bridge (FlowStation)
+
+USB **All-In-One Cable** (G1LRO “red one” / [skuep/AIOC](https://github.com/skuep/AIOC)): ALSA audio + CM108-style HID PTT/COS + `ttyACM` programming.
+
+Default USB id: **`1209:7388`**.
+
+## What FlowStation can do with one AIOC + one HT
+
+| Feature | Analog FM HT | DMR HT (speaker audio) |
+|--------|--------------|-------------------------|
+| Listen / record | Yes | Audio only (no slot/TG/ID) |
+| TX / PTT | Yes (HID or serial) | Keys analog path of radio — **not** a DMR repeater |
+| Store-and-forward parrot + hang | Yes | Audio echo only |
+| Morse / courtesy beacon | Yes | Same |
+| Scheduled repeater **tail/cola** test | Yes (TX burst → listen for hang) | Only if radio is in analog or you accept audio-only |
+| Change frequency from Pi | Only if HT has live CAT; Baofeng needs CHIRP offline | Same |
+| Channel scanner | Needs CAT or manual HT VFO | Same |
+| True DMR same-freq dual-slot repeater | — | **No** — needs MMDVM / real repeater |
+| Cross-band repeater | Needs **2 HTs + 2 AIOCs** (RX COS → TX PTT) | Audio bridge only |
+
+## Simultaneous with TETRA / PMR-SXceiver
+
+AIOC is a separate USB device: it does **not** steal the SXceiver RF path. On a Pi 3B+ the limit is **CPU/RAM**, not USB exclusivity.
+
+- Default: `parallel_with_tetra = true` — AIOC can run while TETRA is on air.
+- If the box struggles: set `parallel_with_tetra = false` and use the dashboard front-end switch (TETRA ↔ PMR exclusive ↔ AIOC).
+
+## Pi install
+
+```bash
+cd /root/flowstation   # or your clone
+sudo bash contrib/aioc/install-aioc-pi.sh
+# unplug/replug AIOC; new SSH session if groups changed
+lsusb | grep 1209:7388
+cat /proc/asound/cards
+```
+
+Optional HW-COS (G1LRO):
+
+```bash
+# from https://github.com/G1LRO/aioc-config
+./aioc-util.py --enable-hwcos --store
+```
+
+## Config sketch
+
+```toml
+[aioc]
+enabled = true
+mode = "parrot"              # listen | parrot | beacon | tail_test
+ptt_method = "cm108"         # or "serial"
+cos_source = "hw"            # hw | vox | none
+alsa_device = ""             # empty = auto-detect
+usb_vid = "1209"
+usb_pid = "7388"
+hangtime_ms = 1000
+beacon_interval_secs = 0
+beacon_text = "VVV DE FLOW"
+tail_test_interval_secs = 0
+tail_test_tx_ms = 1500
+tail_listen_ms = 4000
+parallel_with_tetra = true
+```
+
+## EMI tip
+
+HT TX into a stock whip can upset USB. Use ferrite on the AIOC leads / lower power / counterpoise — classic AIOC issue.

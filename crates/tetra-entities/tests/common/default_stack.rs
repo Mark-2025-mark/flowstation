@@ -1,6 +1,7 @@
 use tetra_config::bluestation::{
-    CfgAsterisk, CfgCellInfo, CfgDapnet, CfgEmergency, CfgGeoalarm, CfgHealth, CfgNetInfo, CfgPhyIo, CfgPmrRepeater,
-    CfgRecovery, CfgSecurity, CfgSnomNotify, CfgTpg2200Action, CfgWxService, PhyBackend, StackConfig, StackMode,
+    CfgAioc, CfgAsterisk, CfgCellInfo, CfgDapnet, CfgEmergency, CfgGeoalarm, CfgHealth, CfgNetInfo, CfgPhyIo,
+    CfgPmrRepeater, CfgRecovery, CfgSecurity, CfgSnomNotify, CfgTpg2200Action, CfgWxService, PhyBackend, StackConfig,
+    StackMode,
 };
 use tetra_core::{freqs::FreqInfo, ranges::SortedDisjointSsiRanges};
 
@@ -23,6 +24,7 @@ pub fn default_test_config_bs() -> StackConfig {
         brew: None,
         asterisk: CfgAsterisk::default(),
         pmr_repeater: CfgPmrRepeater::default(),
+        aioc: CfgAioc::default(),
         dapnet: CfgDapnet::default(),
         geoalarm: CfgGeoalarm::default(),
         tpg2200_action: CfgTpg2200Action::default(),
