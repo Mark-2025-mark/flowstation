@@ -53,6 +53,43 @@ Tools: [`aioc-util`](https://github.com/hrafnkelle/aioc-util), web UI https://fl
 
 **Important:** AIOC ≠ TETRA ACELP codec and ≠ DMR AMBE. Those live in `tetra-codec` / the HT / an MMDVM board.
 
+## Target radios: Baofeng UV-5R + Retevis RT3S
+
+This is the intended FlowStation AIOC pair.
+
+### Baofeng UV-5R (primary AIOC radio)
+
+| Item | Detail |
+|------|--------|
+| Connector | Kenwood/Baofeng **K1** (2.5 + 3.5 mm) — native AIOC fit |
+| Mode | Analog FM only |
+| HW COS (G1LRO red) | Bridge **SPK COS** pad; `aioc-util --enable-hwcos --store` |
+| Programming | **CHIRP via AIOC `ttyACM`** (AIOC = programming cable) |
+| Best uses | Loro, baliza/foxhunt, test cola de rpt, APRS/Direwolf, nodo ASL, monitor |
+
+EMI tip: UV-5R + stock whip can upset USB on TX — ferrite / lower power / counterpoise.
+
+### Retevis RT3S (DMR + analog)
+
+| Item | Detail |
+|------|--------|
+| Connector | Same **K1** jack for speaker/mic — AIOC audio + PTT work in **analog FM** |
+| DMR path | AIOC only hears/speaks **decoded speaker audio** — no slot/TG/ID/color code |
+| Programming | **Not via AIOC serial.** RT3S uses its OEM USB cable (USB inside the radio / CPS). Keep the Retevis cable for codeplugs |
+| Best uses | (1) Analog FM channel with AIOC for parrot/crossband; (2) DMR as a normal handheld while UV-5R+AIOC runs the Pi node; (3) with a **second AIOC**, analog crossband UV-5R ↔ RT3S |
+
+### Recommended station layout
+
+```
+Pi + FlowStation + SXceiver (TETRA / PMR446)
+        │
+        └── AIOC #1 ── UV-5R     ← loro / cola / APRS / ASL (analog)
+RT3S (hand)                  ← DMR network / talkgroups (own cable for CPS)
+optional AIOC #2 ── RT3S analog  ← crossband bridge to UV-5R
+```
+
+Do **not** expect AIOC to turn the RT3S into a DMR repeater. For DMR hotspot/repeater use an **MMDVM** (or a commercial DMR repeater), not speaker-mic audio.
+
 ## Simultaneous with TETRA / PMR-SXceiver
 
 AIOC is a separate USB device: it does **not** steal the SXceiver RF path. On a Pi 3B+ the limit is **CPU/RAM**, not USB exclusivity.
