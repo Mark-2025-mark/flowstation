@@ -374,7 +374,7 @@ mod tests {
     fn proxy_port_zero_rejected_when_host_set() {
         let mut dto = CfgAsteriskDto::default();
         dto.enabled = true;
-        dto.outbound_proxy_host = "proxy.example.com".into();
+        dto.outbound_proxy_host = "sip-proxy.domain.com".into();
         dto.outbound_proxy_port = 0;
         let err = apply_asterisk_patch(dto).unwrap_err();
         assert!(err.contains("outbound_proxy_port"));
@@ -406,9 +406,9 @@ mod tests {
     fn contact_host_cannot_equal_pbx_when_enabled() {
         let mut dto = CfgAsteriskDto::default();
         dto.enabled = true;
-        dto.remote_host = "ice.vozpbx.com".into();
-        dto.from_domain = "ice.vozpbx.com".into();
-        dto.contact_host = "ice.vozpbx.com".into();
+        dto.remote_host = "sip.domain.com".into();
+        dto.from_domain = "sip.domain.com".into();
+        dto.contact_host = "sip.domain.com".into();
         let err = apply_asterisk_patch(dto).unwrap_err();
         assert!(err.contains("contact_host"));
     }

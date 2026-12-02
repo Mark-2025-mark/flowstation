@@ -197,13 +197,13 @@ mod tests {
         apply_asterisk_patch(CfgAsteriskDto {
             enabled: true,
             outbound_prefix: "91".into(),
-            remote_host: "pbx.example.com".into(),
-            outbound_proxy_host: "proxy.example.com".into(),
+            remote_host: "sip.domain.com".into(),
+            outbound_proxy_host: "sip-proxy.domain.com".into(),
             outbound_proxy_port: 5060,
             local_user: "1001".into(),
             auth_user: "1001".into(),
             password: "s3cret".into(),
-            from_domain: "pbx.example.com".into(),
+            from_domain: "sip.domain.com".into(),
             service_numbers: vec!["600".into(), "601".into()],
             extra: Default::default(),
             ..CfgAsteriskDto::default()
@@ -219,8 +219,8 @@ mod tests {
         write_asterisk_to_toml(path.to_str().unwrap(), &sample_cfg()).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[asterisk]"));
-        assert!(text.contains("remote_host = \"pbx.example.com\""));
-        assert!(text.contains("outbound_proxy_host = \"proxy.example.com\""));
+        assert!(text.contains("remote_host = \"sip.domain.com\""));
+        assert!(text.contains("outbound_proxy_host = \"sip-proxy.domain.com\""));
         assert!(text.contains("local_user = \"1001\""));
         assert!(text.contains("password = \"s3cret\""));
         assert!(text.contains("\"600\""));

@@ -349,16 +349,16 @@ rtp_port_min = 30000
 rtp_port_max = 30100
 bind_addr = "0.0.0.0"
 bind_port = 5062
-remote_host = "pbx.example.com" # SIP server (IP or hostname)
+remote_host = "sip.domain.com" # SIP server (IP or hostname)
 remote_port = 5060
 outbound_proxy_host = ""        # optional; set to proxy IP/hostname or leave empty
 outbound_proxy_port = 5060
 contact_host = "192.168.1.50"   # public IP/hostname the PBX uses to reach the Pi
-from_domain = "pbx.example.com"
+from_domain = "sip.domain.com"
 local_user = "1001"
 auth_user = "1001"
 password = "change-me"
-realm = "pbx.example.com"
+realm = "sip.domain.com"
 ```
 
 Minimal Asterisk dialplan shape:
