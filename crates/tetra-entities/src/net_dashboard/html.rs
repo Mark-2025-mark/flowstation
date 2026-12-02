@@ -3347,7 +3347,7 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
             <span class="sw"><input type="checkbox" id="aioc-parallel" checked><i></i></span>
           </label>
           <label class="h-flabel" data-i18n="aioc_mode">Mode</label>
-          <select id="aioc-mode" class="form-input">
+          <select id="aioc-mode" class="form-input" onchange="updateAiocModeHelp()">
             <option value="parrot">parrot (loro)</option>
             <option value="listen">listen</option>
             <option value="beacon">beacon (Morse)</option>
@@ -3355,27 +3355,35 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
             <option value="bridge">bridge (local TETRA)</option>
             <option value="crossband">crossband (2× AIOC)</option>
           </select>
+          <p class="sds-empty" id="aioc-mode-help" style="margin:6px 0 10px" data-i18n="aioc_mode_parrot">Parrot / loro: records while the channel is busy (COS), waits hangtime after unkey, then retransmits what it heard.</p>
+          <div class="sds-empty" style="margin:0 0 12px;font-size:12px" data-i18n="aioc_modes_legend">Modes: listen = monitor only · parrot = store-and-forward loro · beacon = Morse ID on a timer · tail_test = TX burst then listen for repeater hang · bridge = loro + local TETRA link · crossband = RX AIOC → TX AIOC (needs 2 cables).</div>
           <label class="h-flabel" data-i18n="aioc_ptt">PTT method</label>
           <select id="aioc-ptt" class="form-input">
             <option value="cm108">cm108 (HID)</option>
             <option value="serial">serial (DTR/RTS)</option>
           </select>
+          <p class="sds-empty" style="margin:4px 0 10px" data-i18n="aioc_ptt_help">How the Pi keys the HT: HID GPIO (CM108, preferred) or classic USB-serial DTR/RTS.</p>
           <label class="h-flabel" data-i18n="aioc_cos">COS source</label>
           <select id="aioc-cos" class="form-input">
             <option value="hw">hw (HID / SPK COS)</option>
             <option value="vox">vox (audio energy)</option>
             <option value="none">none</option>
           </select>
+          <p class="sds-empty" style="margin:4px 0 10px" data-i18n="aioc_cos_help">What counts as “channel busy”: hardware COS pin (G1LRO SPK COS), audio VOX, or none.</p>
           <label class="h-flabel" data-i18n="aioc_alsa">ALSA device (empty = auto)</label>
           <input type="text" id="aioc-alsa" class="form-input" placeholder="plughw:CARD=AIOC,DEV=0">
+          <p class="sds-empty" style="margin:4px 0 10px" data-i18n="aioc_alsa_help">Leave empty to auto-pick a card named AIOC. Override if you remapped the USB sound device.</p>
           <label class="h-flabel" data-i18n="aioc_hang">Hangtime ms (parrot)</label>
           <input type="number" id="aioc-hang" class="form-input" min="50" max="30000" value="1000">
+          <p class="sds-empty" style="margin:4px 0 10px" data-i18n="aioc_hang_help">Silence after the sender unkeys before the loro starts TX (avoids cutting the last syllable).</p>
           <div class="section-label" style="margin-top:16px" data-i18n="aioc_beacon_section">Beacon</div>
+          <p class="sds-empty" style="margin:0 0 8px" data-i18n="aioc_beacon_help">Periodic Morse ID over PTT when mode = beacon (or set interval &gt; 0 and use beacon mode).</p>
           <label class="h-flabel" data-i18n="aioc_beacon_iv">Beacon interval secs (0 = off)</label>
           <input type="number" id="aioc-beacon-iv" class="form-input" min="0" max="86400" value="0">
           <label class="h-flabel" data-i18n="aioc_beacon_text">Beacon text</label>
           <input type="text" id="aioc-beacon-text" class="form-input" maxlength="64" value="VVV DE FLOW">
           <div class="section-label" style="margin-top:16px" data-i18n="aioc_tail_section">Repeater tail / cola test</div>
+          <p class="sds-empty" style="margin:0 0 8px" data-i18n="aioc_tail_help">Probes a real repeater hang: short TX burst, then listen for leftover carrier/audio (mode = tail_test).</p>
           <label class="h-flabel" data-i18n="aioc_tail_iv">Tail test interval secs (0 = off)</label>
           <input type="number" id="aioc-tail-iv" class="form-input" min="0" max="86400" value="0">
           <label class="h-flabel" data-i18n="aioc_tail_tx">TX burst ms</label>
@@ -3383,6 +3391,7 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
           <label class="h-flabel" data-i18n="aioc_tail_listen">Listen ms after TX</label>
           <input type="number" id="aioc-tail-listen" class="form-input" min="500" max="30000" value="4000">
           <div class="section-label" style="margin-top:16px" data-i18n="aioc_bridge_section">Local TETRA ↔ analog bridge</div>
+          <p class="sds-empty" style="margin:0 0 8px" data-i18n="aioc_bridge_intro">Optional cross-link on this cell only (no Brew / no internet). Use mode = bridge and set a local GSSI.</p>
           <label class="sw-row">
             <span class="sw-text" data-i18n="aioc_bridge">Bridge TETRA ↔ AIOC (local only)</span>
             <span class="sw"><input type="checkbox" id="aioc-bridge"><i></i></span>
@@ -3397,8 +3406,10 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
           </label>
           <label class="h-flabel" data-i18n="aioc_bridge_issi">Bridge ISSI (virtual)</label>
           <input type="number" id="aioc-bridge-issi" class="form-input" min="1" max="16777215" value="900001">
+          <p class="sds-empty" style="margin:4px 0 8px" data-i18n="aioc_bridge_issi_help">Virtual talker ID that owns the bridge on the TETRA cell.</p>
           <label class="h-flabel" data-i18n="aioc_bridge_gssi">Local GSSI (group)</label>
           <input type="number" id="aioc-bridge-gssi" class="form-input" min="0" max="16777215" value="0">
+          <p class="sds-empty" style="margin:4px 0 0" data-i18n="aioc_bridge_gssi_help">Local group to bridge onto (required when the bridge master is on).</p>
           <p class="sds-empty" style="margin:8px 0 0" data-i18n="aioc_bridge_note">Local only — never Brew/internet. Analog path is live; TETRA ACELP inject is the next hook. Foxhunt Morse on USB power alone = AIOC firmware (aioc-util).</p>
           <div style="margin-top:12px;font-size:13px;color:var(--muted)">
             <div>USB: <code id="aioc-usb">—</code> · state: <code id="aioc-state">—</code> · runtime: <code id="aioc-runtime">—</code></div>
@@ -4478,7 +4489,7 @@ const LANGS={
   en:{
     bts_ip:'BTS IP',offline:'OFFLINE',online:'ONLINE',
     brew_online:'ONLINE',brew_offline:'OFFLINE',
-    stations:'Radios',calls:'Calls',lastheard:'Last Heard',log:'Log',rf:'RF',health:'Health',asterisk:'SIP Client',pmr:'PMR Repeater',pmr_title:'PMR Repeater',pmr_help:'UHF FM on the SXceiver (same antenna). Default parrot on PMR446 ch2: listen, then repeat on the same channel when you unkey (loro).',pmr_rf_note:'With exclusive RF: enable → TETRA off, loro NBFM on the channel (key, unkey, hangtime, repeat). Disable → TETRA back.',pmr_enable:'Enable PMR repeater',pmr_mode:'Mode',pmr_tx_ch:'TX / talk channel (PMR446)',pmr_rx_ch:'RX / listen channel (PMR446)',pmr_tx_hz:'TX Hz override (0 = channel)',pmr_rx_hz:'RX Hz override (0 = channel)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'Exclusive RF (pause TETRA when active)',pmr_resolved:'Resolved',pmr_saved:'✓ Saved',pmr_tetra_paused:'paused (loro on)',pmr_tetra_active:'active',aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC (G1LRO) + UV-5R: listen, parrot/loro, beacon Morse, repeater tail test, local TETRA bridge, optional crossband (2× AIOC). Parallel with TETRA by default.',aioc_enable:'Enable AIOC',aioc_parallel:'Parallel with TETRA (USB separate)',aioc_mode:'Mode',aioc_ptt:'PTT method',aioc_cos:'COS source',aioc_alsa:'ALSA device (empty = auto)',aioc_hang:'Hangtime ms (parrot)',aioc_beacon_section:'Beacon',aioc_beacon_iv:'Beacon interval secs (0 = off)',aioc_beacon_text:'Beacon text',aioc_tail_section:'Repeater tail / cola test',aioc_tail_iv:'Tail test interval secs (0 = off)',aioc_tail_tx:'TX burst ms',aioc_tail_listen:'Listen ms after TX',aioc_bridge_section:'Local TETRA ↔ analog bridge',aioc_bridge:'Bridge TETRA ↔ AIOC (local only)',aioc_bridge_a2t:'Analog / VHF RX → TETRA',aioc_bridge_t2a:'TETRA RX → analog TX',aioc_bridge_issi:'Bridge ISSI (virtual)',aioc_bridge_gssi:'Local GSSI (group)',aioc_bridge_note:'Local only — never Brew/internet. Analog path is live; TETRA ACELP inject is the next hook. Foxhunt Morse on USB power alone = AIOC firmware (aioc-util).',aioc_saved:'✓ Saved',dapnet:'DAPNET',echolink:'EchoLink',echolink_title:'EchoLink',meshcom:'MeshCom',meshcom_title:'MeshCom',geoalarm:'GeoAlarm',geoalarm_title:'GeoAlarm',config:'Config',
+    stations:'Radios',calls:'Calls',lastheard:'Last Heard',log:'Log',rf:'RF',health:'Health',asterisk:'SIP Client',pmr:'PMR Repeater',pmr_title:'PMR Repeater',pmr_help:'UHF FM on the SXceiver (same antenna). Default parrot on PMR446 ch2: listen, then repeat on the same channel when you unkey (loro).',pmr_rf_note:'With exclusive RF: enable → TETRA off, loro NBFM on the channel (key, unkey, hangtime, repeat). Disable → TETRA back.',pmr_enable:'Enable PMR repeater',pmr_mode:'Mode',pmr_tx_ch:'TX / talk channel (PMR446)',pmr_rx_ch:'RX / listen channel (PMR446)',pmr_tx_hz:'TX Hz override (0 = channel)',pmr_rx_hz:'RX Hz override (0 = channel)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'Exclusive RF (pause TETRA when active)',pmr_resolved:'Resolved',pmr_saved:'✓ Saved',pmr_tetra_paused:'paused (loro on)',pmr_tetra_active:'active',aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC (G1LRO) + UV-5R: listen, parrot/loro, beacon Morse, repeater tail test, local TETRA bridge, optional crossband (2× AIOC). Parallel with TETRA by default.',aioc_enable:'Enable AIOC',aioc_parallel:'Parallel with TETRA (USB separate)',aioc_mode:'Mode',aioc_modes_legend:'Modes: listen = monitor only · parrot = store-and-forward loro · beacon = Morse ID on a timer · tail_test = TX burst then listen for repeater hang · bridge = loro + local TETRA link · crossband = RX AIOC → TX AIOC (needs 2 cables).',aioc_mode_parrot:'Parrot / loro: records while the channel is busy (COS), waits hangtime after unkey, then retransmits what it heard.',aioc_mode_listen:'Listen: monitors COS and audio level only — no TX.',aioc_mode_beacon:'Beacon: keys the HT on a timer and sends Morse ID (beacon text).',aioc_mode_tail_test:'Tail test: short TX burst, then listens for repeater hang/cola audio.',aioc_mode_bridge:'Bridge: same as parrot on analog, plus local TETRA↔AIOC flags (this cell only).',aioc_mode_crossband:'Crossband: intended RX-AIOC COS → TX-AIOC PTT; with one cable it behaves like parrot.',aioc_ptt:'PTT method',aioc_ptt_help:'How the Pi keys the HT: HID GPIO (CM108, preferred) or classic USB-serial DTR/RTS.',aioc_cos:'COS source',aioc_cos_help:'What counts as “channel busy”: hardware COS pin (G1LRO SPK COS), audio VOX, or none.',aioc_alsa:'ALSA device (empty = auto)',aioc_alsa_help:'Leave empty to auto-pick a card named AIOC. Override if you remapped the USB sound device.',aioc_hang:'Hangtime ms (parrot)',aioc_hang_help:'Silence after the sender unkeys before the loro starts TX (avoids cutting the last syllable).',aioc_beacon_section:'Beacon',aioc_beacon_help:'Periodic Morse ID over PTT when mode = beacon (or set interval > 0 and use beacon mode).',aioc_beacon_iv:'Beacon interval secs (0 = off)',aioc_beacon_text:'Beacon text',aioc_tail_section:'Repeater tail / cola test',aioc_tail_help:'Probes a real repeater hang: short TX burst, then listen for leftover carrier/audio (mode = tail_test).',aioc_tail_iv:'Tail test interval secs (0 = off)',aioc_tail_tx:'TX burst ms',aioc_tail_listen:'Listen ms after TX',aioc_bridge_section:'Local TETRA ↔ analog bridge',aioc_bridge_intro:'Optional cross-link on this cell only (no Brew / no internet). Use mode = bridge and set a local GSSI.',aioc_bridge:'Bridge TETRA ↔ AIOC (local only)',aioc_bridge_a2t:'Analog / VHF RX → TETRA',aioc_bridge_t2a:'TETRA RX → analog TX',aioc_bridge_issi:'Bridge ISSI (virtual)',aioc_bridge_issi_help:'Virtual talker ID that owns the bridge on the TETRA cell.',aioc_bridge_gssi:'Local GSSI (group)',aioc_bridge_gssi_help:'Local group to bridge onto (required when the bridge master is on).',aioc_bridge_note:'Local only — never Brew/internet. Analog path is live; TETRA ACELP inject is the next hook. Foxhunt Morse on USB power alone = AIOC firmware (aioc-util).',aioc_saved:'✓ Saved',dapnet:'DAPNET',echolink:'EchoLink',echolink_title:'EchoLink',meshcom:'MeshCom',meshcom_title:'MeshCom',geoalarm:'GeoAlarm',geoalarm_title:'GeoAlarm',config:'Config',
     sdslog:'SDS Log',th_dir:'Dir',th_from:'From',th_to:'To',th_message:'Message',no_sds:'No SDS messages yet',sds_refresh:'Refresh',
     rf_freq:'Center freq',rf_rate:'Sample rate',rf_rms:'RMS',rf_peak:'Peak',rf_age:'Snapshot',
     rf_waiting:'waiting…',rf_live:'live',rf_stale:'stale',
@@ -4822,7 +4833,7 @@ const LANGS={
     whitelist_help:'Cuando la lista está vacía, cualquier radio puede registrarse (red abierta). Con entradas, solo se aceptan los ISSI listados; el resto se rechazan. Los cambios se aplican al instante y persisten tras reiniciar.',
     asterisk:'Cliente SIP',asterisk_title:'Cliente SIP (PBX)',ast_install:'Instalar',ast_install_title:'Instalar cliente SIP',
     pmr:'Repetidor PMR',pmr_title:'Repetidor PMR',pmr_help:'FM UHF en el SXceiver (misma antena). Por defecto loro en PMR446 ch2: escucha y, al soltar PTT, repite en el mismo canal.',pmr_rf_note:'Con RF exclusivo: activar → TETRA off, loro NBFM en el canal (PTT, soltar, hangtime, repite). Desactivar → vuelve TETRA.',pmr_enable:'Activar repetidor PMR',pmr_mode:'Modo',pmr_tx_ch:'Canal TX / hablar (PMR446)',pmr_rx_ch:'Canal RX / escuchar (PMR446)',pmr_tx_hz:'TX Hz (0 = canal)',pmr_rx_hz:'RX Hz (0 = canal)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'RF exclusivo (pausar TETRA al activar)',pmr_resolved:'Resuelto',pmr_saved:'✓ Guardado',pmr_tetra_paused:'pausado (loro on)',pmr_tetra_active:'activo',
-    aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC (G1LRO) + UV-5R: listen, loro/parrot, baliza Morse, test de cola, puente TETRA local, crossband opcional (2× AIOC). Paralelo con TETRA por defecto.',aioc_enable:'Activar AIOC',aioc_parallel:'Paralelo con TETRA (USB aparte)',aioc_mode:'Modo',aioc_ptt:'Método PTT',aioc_cos:'Fuente COS',aioc_alsa:'Dispositivo ALSA (vacío = auto)',aioc_hang:'Hangtime ms (loro)',aioc_beacon_section:'Baliza',aioc_beacon_iv:'Intervalo baliza s (0 = off)',aioc_beacon_text:'Texto baliza',aioc_tail_section:'Test cola de repetidor',aioc_tail_iv:'Intervalo test cola s (0 = off)',aioc_tail_tx:'Ráfaga TX ms',aioc_tail_listen:'Escucha ms tras TX',aioc_bridge_section:'Puente local TETRA ↔ analógico',aioc_bridge:'Puente TETRA ↔ AIOC (solo local)',aioc_bridge_a2t:'RX analógico / VHF → TETRA',aioc_bridge_t2a:'RX TETRA → TX analógico',aioc_bridge_issi:'ISSI del puente (virtual)',aioc_bridge_gssi:'GSSI local (grupo)',aioc_bridge_note:'Solo local — nunca Brew/internet. Camino analógico en vivo; inyección ACELP TETRA es el siguiente hook. Foxhunt Morse solo USB = firmware AIOC (aioc-util).',aioc_saved:'✓ Guardado',
+    aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC (G1LRO) + UV-5R: listen, loro/parrot, baliza Morse, test de cola, puente TETRA local, crossband opcional (2× AIOC). Paralelo con TETRA por defecto.',aioc_enable:'Activar AIOC',aioc_parallel:'Paralelo con TETRA (USB aparte)',aioc_mode:'Modo',aioc_modes_legend:'Modos: listen = solo monitor · parrot = loro (graba y retransmite) · beacon = ID Morse a intervalos · tail_test = ráfaga TX y escucha cola · bridge = loro + enlace TETRA local · crossband = RX AIOC → TX AIOC (hacen falta 2 cables).',aioc_mode_parrot:'Loro / parrot: graba mientras el canal está ocupado (COS), espera hangtime al soltar PTT y retransmite lo oído.',aioc_mode_listen:'Listen: solo monitoriza COS y nivel de audio — no transmite.',aioc_mode_beacon:'Beacon: clavea el HT a intervalos y envía ID Morse (texto baliza).',aioc_mode_tail_test:'Tail test: ráfaga TX corta y luego escucha la cola/hang del repetidor.',aioc_mode_bridge:'Bridge: igual que el loro en analógico, más flags de puente TETRA↔AIOC (solo esta celda).',aioc_mode_crossband:'Crossband: pensado COS de AIOC RX → PTT de AIOC TX; con un solo cable actúa como loro.',aioc_ptt:'Método PTT',aioc_ptt_help:'Cómo la Pi clavea el walkie: GPIO HID (CM108, preferido) o serie USB clásica DTR/RTS.',aioc_cos:'Fuente COS',aioc_cos_help:'Qué cuenta como “canal ocupado”: pin COS hardware (SPK COS G1LRO), VOX por audio, o ninguno.',aioc_alsa:'Dispositivo ALSA (vacío = auto)',aioc_alsa_help:'Vacío = elige automáticamente una tarjeta llamada AIOC. Cámbialo si remapaste el USB audio.',aioc_hang:'Hangtime ms (loro)',aioc_hang_help:'Silencio tras soltar PTT antes de que el loro empiece a transmitir (no corta la última sílaba).',aioc_beacon_section:'Baliza',aioc_beacon_help:'ID Morse periódico por PTT cuando el modo es beacon (pon intervalo &gt; 0).',aioc_beacon_iv:'Intervalo baliza s (0 = off)',aioc_beacon_text:'Texto baliza',aioc_tail_section:'Test cola de repetidor',aioc_tail_help:'Prueba la cola de un repetidor real: ráfaga TX corta y escucha portadora/audio residual (modo tail_test).',aioc_tail_iv:'Intervalo test cola s (0 = off)',aioc_tail_tx:'Ráfaga TX ms',aioc_tail_listen:'Escucha ms tras TX',aioc_bridge_section:'Puente local TETRA ↔ analógico',aioc_bridge_intro:'Enlace opcional solo en esta celda (sin Brew / sin internet). Usa modo bridge y un GSSI local.',aioc_bridge:'Puente TETRA ↔ AIOC (solo local)',aioc_bridge_a2t:'RX analógico / VHF → TETRA',aioc_bridge_t2a:'RX TETRA → TX analógico',aioc_bridge_issi:'ISSI del puente (virtual)',aioc_bridge_issi_help:'ISSI virtual que “habla” por el puente en la celda TETRA.',aioc_bridge_gssi:'GSSI local (grupo)',aioc_bridge_gssi_help:'Grupo local al que puenteas (obligatorio si el puente master está activo).',aioc_bridge_note:'Solo local — nunca Brew/internet. Camino analógico en vivo; inyección ACELP TETRA es el siguiente hook. Foxhunt Morse solo USB = firmware AIOC (aioc-util).',aioc_saved:'✓ Guardado',
     ast_account:'Cuenta SIP (estilo Zoiper)',ast_enable:'Activar cliente SIP (registrarse como extensión PBX)',
     ast_install_confirm:'¿Instalar el cliente SIP ahora?\n\nCompila tetra-codec y reconstruye FlowStation con soporte SIP (15–40 min en una Pi 3B+). La estación se reinicia al terminar. Las llamadas de grupo, Brew y SDS se conservan.',
     ast_saved_restart:'✓ Guardado — reiniciando para aplicar',ast_need_install:'Guardado. Pulsa Instalar para compilar el puente SIP.',
@@ -7219,6 +7230,12 @@ async function savePmr(){
 
 // ── AIOC USB walkie + local TETRA bridge ────────────────────────────────────
 function setAiocMsg(txt,ok){const el=document.getElementById('aioc-msg');if(!el)return;el.textContent=txt;el.style.color=ok?'var(--accent)':'var(--danger)';setTimeout(()=>{if(el.textContent===txt)el.textContent='';},5000);}
+function updateAiocModeHelp(){
+  const mode=document.getElementById('aioc-mode')?.value||'parrot';
+  const key='aioc_mode_'+mode;
+  const el=document.getElementById('aioc-mode-help');
+  if(el) el.textContent=t(key)||t('aioc_mode_parrot');
+}
 async function loadAioc(){
   try{
     const r=await fetch('/api/aioc');
@@ -7229,6 +7246,7 @@ async function loadAioc(){
     setChk('aioc-enabled',d.enabled);
     setChk('aioc-parallel',d.parallel_with_tetra!==false);
     setVal('aioc-mode',d.mode||'parrot');
+    updateAiocModeHelp();
     setVal('aioc-ptt',d.ptt_method||'cm108');
     setVal('aioc-cos',d.cos_source||'hw');
     setVal('aioc-alsa',d.alsa_device||'');
