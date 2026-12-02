@@ -619,6 +619,16 @@ fn main() {
     // DAPNET worker — off-path; idles when disabled and reads settings live.
     spawn_dapnet_worker(cfg.clone(), dapnet_cmd_tx, dapnet_telegram_sink, dapnet_telemetry_sink);
 
+    // AIOC USB walkie worker — ALSA + HID/serial PTT; idles until [aioc] enabled.
+    tetra_entities::aioc::spawn_aioc_worker(cfg.clone());
+    if cfg.effective_aioc().enabled {
+        let a = cfg.effective_aioc();
+        eprintln!(
+            " -> AIOC walkie enabled (mode={}, parallel={}, bridge_local={})",
+            a.mode, a.parallel_with_tetra, a.bridge_tetra_local
+        );
+    }
+
     // Set up Ctrl+C handler for graceful shutdown.
     // Also installs lifecycle control so RestartService / ShutdownService commands
     // can request shutdown with the correct exit code (75 for restart, signaling

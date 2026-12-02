@@ -257,6 +257,9 @@ pub struct WxRuntimeOverride {
 pub struct AiocRuntimeOverride {
     pub enabled: bool,
     pub mode: String,
+    pub ptt_method: String,
+    pub cos_source: String,
+    pub alsa_device: String,
     pub parallel_with_tetra: bool,
     pub bridge_tetra_local: bool,
     pub bridge_analog_to_tetra: bool,
@@ -265,6 +268,11 @@ pub struct AiocRuntimeOverride {
     pub bridge_issi: u32,
     pub bridge_gssi: u32,
     pub hangtime_ms: u32,
+    pub beacon_interval_secs: u32,
+    pub beacon_text: String,
+    pub tail_test_interval_secs: u32,
+    pub tail_test_tx_ms: u32,
+    pub tail_listen_ms: u32,
 }
 
 impl Default for AiocRuntimeOverride {
@@ -273,6 +281,9 @@ impl Default for AiocRuntimeOverride {
         Self {
             enabled: base.enabled,
             mode: base.mode,
+            ptt_method: base.ptt_method,
+            cos_source: base.cos_source,
+            alsa_device: base.alsa_device,
             parallel_with_tetra: base.parallel_with_tetra,
             bridge_tetra_local: base.bridge_tetra_local,
             bridge_analog_to_tetra: base.bridge_analog_to_tetra,
@@ -281,6 +292,11 @@ impl Default for AiocRuntimeOverride {
             bridge_issi: base.bridge_issi,
             bridge_gssi: base.bridge_gssi,
             hangtime_ms: base.hangtime_ms,
+            beacon_interval_secs: base.beacon_interval_secs,
+            beacon_text: base.beacon_text,
+            tail_test_interval_secs: base.tail_test_interval_secs,
+            tail_test_tx_ms: base.tail_test_tx_ms,
+            tail_listen_ms: base.tail_listen_ms,
         }
     }
 }

@@ -3915,17 +3915,20 @@ fn serve_whitelist_post(
 // WX/METAR service config (dashboard-editable). See net_dashboard::wx_service.
 // ---------------------------------------------------------------------------
 
-/// GET /api/aioc — USB AIOC status + local TETRA bridge flags + USB probe.
+/// GET /api/aioc — USB AIOC config + live worker status + USB probe.
 fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluestation::SharedConfig>) {
     let aioc = match shared_config {
         Some(cfg) => cfg.effective_aioc(),
         None => tetra_config::bluestation::CfgAioc::default(),
     };
     let probe = crate::aioc::probe_aioc(&aioc);
-    let audio_runtime = "scaffold"; // ALSA/PTT loop lands in a follow-up PR
+    let rt = crate::aioc::get_aioc_status();
     let body = serde_json::json!({
         "enabled": aioc.enabled,
         "mode": aioc.mode,
+        "ptt_method": aioc.ptt_method,
+        "cos_source": aioc.cos_source,
+        "alsa_device": aioc.alsa_device,
         "parallel_with_tetra": aioc.parallel_with_tetra,
         "bridge_tetra_local": aioc.bridge_tetra_local,
         "bridge_analog_to_tetra": aioc.bridge_analog_to_tetra,
@@ -3934,11 +3937,27 @@ fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluest
         "bridge_issi": aioc.bridge_issi,
         "bridge_gssi": aioc.bridge_gssi,
         "hangtime_ms": aioc.hangtime_ms,
-        "ptt_method": aioc.ptt_method,
-        "cos_source": aioc.cos_source,
+        "beacon_interval_secs": aioc.beacon_interval_secs,
+        "beacon_text": aioc.beacon_text,
+        "tail_test_interval_secs": aioc.tail_test_interval_secs,
+        "tail_test_tx_ms": aioc.tail_test_tx_ms,
+        "tail_listen_ms": aioc.tail_listen_ms,
         "usb_vid": aioc.usb_vid,
         "usb_pid": aioc.usb_pid,
-        "audio_runtime": audio_runtime,
+        "audio_runtime": "alsa-arecord-aplay",
+        "runtime": {
+            "running": rt.running,
+            "state": rt.state,
+            "usb_present": rt.usb_present,
+            "alsa_device": rt.alsa_device,
+            "ptt_backend": rt.ptt_backend,
+            "cos_active": rt.cos_active,
+            "ptt_keyed": rt.ptt_keyed,
+            "last_rms": rt.last_rms,
+            "record_secs": rt.record_secs,
+            "tx_count": rt.tx_count,
+            "note": rt.note,
+        },
         "probe": {
             "usb_present": probe.usb_present,
             "vid_pid": probe.vid_pid,
@@ -3947,7 +3966,7 @@ fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluest
             "alsa_cards": probe.alsa_cards,
             "notes": probe.notes,
         },
-        "note": "Local TETRA↔analog bridge is config/API-ready; live ALSA+ACELP path needs --features asterisk and a follow-up build."
+        "note": "Analog modes (listen/parrot/beacon/tail_test) are live. Local TETRA bridge flags arm the analog path; ACELP cell inject is the next hook. Foxhunt Morse on USB-only power is AIOC firmware (aioc-util)."
     });
     http_json_response(stream, 200, &body.to_string());
 }
@@ -3984,20 +4003,32 @@ fn serve_aioc_post(
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| cur.mode.clone());
 
+    let as_str = |k: &str, d: &str| {
+        json.get(k)
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| d.to_string())
+    };
+
     let mut dto = CfgAiocDto::default();
     dto.enabled = as_bool("enabled", cur.enabled);
     dto.mode = mode;
-    dto.ptt_method = cur.ptt_method.clone();
-    dto.cos_source = cur.cos_source.clone();
-    dto.alsa_device = cur.alsa_device.clone();
+    dto.ptt_method = as_str("ptt_method", &cur.ptt_method);
+    dto.cos_source = as_str("cos_source", &cur.cos_source);
+    dto.alsa_device = json
+        .get("alsa_device")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| cur.alsa_device.clone());
     dto.usb_vid = cur.usb_vid.clone();
     dto.usb_pid = cur.usb_pid.clone();
     dto.hangtime_ms = as_u32("hangtime_ms", cur.hangtime_ms);
-    dto.beacon_interval_secs = cur.beacon_interval_secs;
-    dto.beacon_text = cur.beacon_text.clone();
-    dto.tail_test_interval_secs = cur.tail_test_interval_secs;
-    dto.tail_test_tx_ms = cur.tail_test_tx_ms;
-    dto.tail_listen_ms = cur.tail_listen_ms;
+    dto.beacon_interval_secs = as_u32("beacon_interval_secs", cur.beacon_interval_secs);
+    dto.beacon_text = as_str("beacon_text", &cur.beacon_text);
+    dto.tail_test_interval_secs = as_u32("tail_test_interval_secs", cur.tail_test_interval_secs);
+    dto.tail_test_tx_ms = as_u32("tail_test_tx_ms", cur.tail_test_tx_ms);
+    dto.tail_listen_ms = as_u32("tail_listen_ms", cur.tail_listen_ms);
     dto.parallel_with_tetra = as_bool("parallel_with_tetra", cur.parallel_with_tetra);
     dto.bridge_tetra_local = as_bool("bridge_tetra_local", cur.bridge_tetra_local);
     dto.bridge_analog_to_tetra = as_bool("bridge_analog_to_tetra", cur.bridge_analog_to_tetra);
@@ -4017,6 +4048,9 @@ fn serve_aioc_post(
     let ov = AiocRuntimeOverride {
         enabled: patched.enabled,
         mode: patched.mode.clone(),
+        ptt_method: patched.ptt_method.clone(),
+        cos_source: patched.cos_source.clone(),
+        alsa_device: patched.alsa_device.clone(),
         parallel_with_tetra: patched.parallel_with_tetra,
         bridge_tetra_local: patched.bridge_tetra_local,
         bridge_analog_to_tetra: patched.bridge_analog_to_tetra,
@@ -4025,6 +4059,11 @@ fn serve_aioc_post(
         bridge_issi: patched.bridge_issi,
         bridge_gssi: patched.bridge_gssi,
         hangtime_ms: patched.hangtime_ms,
+        beacon_interval_secs: patched.beacon_interval_secs,
+        beacon_text: patched.beacon_text.clone(),
+        tail_test_interval_secs: patched.tail_test_interval_secs,
+        tail_test_tx_ms: patched.tail_test_tx_ms,
+        tail_listen_ms: patched.tail_listen_ms,
     };
 
     {
@@ -4053,8 +4092,10 @@ fn serve_aioc_post(
         "bridge_local_only": ov.bridge_local_only,
         "bridge_issi": ov.bridge_issi,
         "bridge_gssi": ov.bridge_gssi,
-        "audio_runtime": "scaffold",
-        "note": "Flags saved. Live audio bridge needs the ALSA+ACELP follow-up (build with --features asterisk)."
+        "hangtime_ms": ov.hangtime_ms,
+        "beacon_interval_secs": ov.beacon_interval_secs,
+        "audio_runtime": "alsa-arecord-aplay",
+        "note": "Saved. Worker picks up settings live — plug AIOC and use parrot/beacon/tail_test/bridge."
     });
     http_json_response(stream, 200, &body.to_string());
 }
