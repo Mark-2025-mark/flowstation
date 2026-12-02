@@ -428,6 +428,27 @@ impl SharedConfig {
         }
     }
 
+    /// Effective AIOC settings (dashboard override wins over TOML).
+    pub fn effective_aioc(&self) -> crate::bluestation::CfgAioc {
+        let mut base = self.cfg.aioc.clone();
+        if let Some(o) = self.state_read().aioc_override.as_ref() {
+            base.enabled = o.enabled;
+            base.mode = o.mode.clone();
+            base.parallel_with_tetra = o.parallel_with_tetra;
+            base.bridge_tetra_local = o.bridge_tetra_local;
+            base.bridge_analog_to_tetra = o.bridge_analog_to_tetra;
+            base.bridge_tetra_to_analog = o.bridge_tetra_to_analog;
+            base.bridge_local_only = o.bridge_local_only;
+            base.bridge_issi = o.bridge_issi;
+            base.bridge_gssi = o.bridge_gssi;
+            base.hangtime_ms = o.hangtime_ms;
+            if base.bridge_tetra_local {
+                base.bridge_local_only = true;
+            }
+        }
+        base
+    }
+
     /// Effective Telegram alerts settings: the dashboard runtime override if present, otherwise
     /// the config file values (or defaults when there is no `[telegram_alerts]` section). Returns
     /// an owned [`CfgTelegram`] so callers don't hold the state lock. The alerter and the

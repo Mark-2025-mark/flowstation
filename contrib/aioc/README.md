@@ -97,6 +97,31 @@ AIOC is a separate USB device: it does **not** steal the SXceiver RF path. On a 
 - Default: `parallel_with_tetra = true` — AIOC can run while TETRA is on air.
 - If the box struggles: set `parallel_with_tetra = false` and use the dashboard front-end switch (TETRA ↔ PMR exclusive ↔ AIOC).
 
+## Local TETRA ↔ analog bridge (no internet)
+
+Dashboard page **AIOC Walkie** exposes the checkboxes:
+
+| Flag | Meaning |
+|------|---------|
+| `parallel_with_tetra` | Keep USB AIOC up while TETRA/SXceiver is on |
+| `bridge_tetra_local` | Master: cross-link this cell’s TETRA audio with AIOC |
+| `bridge_analog_to_tetra` | COS/RX on HT → local TETRA group (`bridge_gssi`) |
+| `bridge_tetra_to_analog` | Local TETRA RX → AIOC PTT/TX on the HT |
+| `bridge_local_only` | **Forced true** when bridging — never Brew / never internet |
+| `bridge_issi` / `bridge_gssi` | Virtual talker ISSI + local group (GSSI required if bridge on) |
+
+**Pi readiness today**
+
+| Piece | Ready to dump on Pi? |
+|-------|----------------------|
+| udev + `install-aioc-pi.sh` | Yes |
+| `[aioc]` config + probe (`lsusb` / ALSA / hidraw) | Yes |
+| Dashboard parallel + bridge checkboxes / API | Yes (flags persist) |
+| Live ALSA capture/playback + HID PTT loop | **Not yet** (scaffold) |
+| ACELP encode/decode into the cell | **Not yet** — needs `--features asterisk` follow-up |
+
+So you can flash/install udev, wire the UV-5R, and flip the **parallel** / **bridge** options now; audio will not cross yet until the ALSA+ACELP runtime lands.
+
 ## Pi install
 
 ```bash
@@ -119,7 +144,7 @@ Optional HW-COS (G1LRO):
 ```toml
 [aioc]
 enabled = true
-mode = "parrot"              # listen | parrot | beacon | tail_test
+mode = "parrot"              # listen | parrot | beacon | tail_test | bridge
 ptt_method = "cm108"         # or "serial"
 cos_source = "hw"            # hw | vox | none
 alsa_device = ""             # empty = auto-detect
@@ -132,6 +157,12 @@ tail_test_interval_secs = 0
 tail_test_tx_ms = 1500
 tail_listen_ms = 4000
 parallel_with_tetra = true
+bridge_tetra_local = false
+bridge_analog_to_tetra = true
+bridge_tetra_to_analog = true
+bridge_local_only = true
+bridge_issi = 900001
+bridge_gssi = 0              # set to a local group when bridging
 ```
 
 ## EMI tip
