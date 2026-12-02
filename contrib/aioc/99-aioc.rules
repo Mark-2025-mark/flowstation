@@ -1,0 +1,11 @@
+# FlowStation / G1LRO AIOC (All-In-One Cable) — USB audio + HID PTT/COS + ttyACM
+# Default VID:PID 1209:7388 (pid.codes / skuep AIOC). If you remapped the AIOC
+# to emulate a stock CM108 (0d8c:xxxx), duplicate the lines with that pair.
+
+# HID (CM108-style PTT / COS / aioc-util)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="7388", MODE="0660", GROUP="plugdev", TAG+="uaccess"
+
+# Serial programming + DTR/RTS PTT
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1209", ATTRS{idProduct}=="7388", MODE="0660", GROUP="dialout", TAG+="uaccess"
+
+# USB sound card is handled by the snd-usb-audio kernel module automatically.

@@ -4,7 +4,8 @@ use std::sync::{Arc, RwLock};
 use tetra_core::freqs::FreqInfo;
 
 use crate::bluestation::{
-    CfgAsterisk, CfgCellInfo, CfgControl, CfgDapnet, CfgEmergency, CfgGeoalarm, CfgHealth, CfgNetInfo, CfgPhyIo, CfgPmrRepeater,
+    CfgAioc, CfgAsterisk, CfgCellInfo, CfgControl, CfgDapnet, CfgEmergency, CfgGeoalarm, CfgHealth, CfgNetInfo, CfgPhyIo,
+    CfgPmrRepeater,
     CfgRecovery, CfgSecurity, CfgSnomNotify, CfgTpg2200Action, CfgWxService, PhyBackend, StackState,
 };
 
@@ -81,6 +82,9 @@ pub struct StackConfig {
 
     /// Analog PMR / UHF FM repeater (SXceiver). Dashboard switch + channels.
     pub pmr_repeater: CfgPmrRepeater,
+
+    /// USB AIOC walkie bridge (ALSA + HID PTT/COS). Parallel to SXceiver by default.
+    pub aioc: CfgAioc,
 
     /// DAPNET inbound-message forwarding configuration.
     pub dapnet: CfgDapnet,

@@ -881,3 +881,26 @@ voice_service = true
 # hangtime_ms = 1000
 # min_duplex_split_hz = 100000
 # exclusive_rf = true      # take SXceiver for NBFM loro; disable PMR to resume TETRA
+
+###############################################################################
+# OPTIONAL: USB AIOC walkie bridge (G1LRO / skuep All-In-One Cable).
+# ALSA audio + HID CM108 PTT/COS + ttyACM. Separate from SXceiver — can run in
+# parallel with TETRA unless parallel_with_tetra = false (then use front-end switch).
+# See contrib/aioc/README.md and: sudo bash contrib/aioc/install-aioc-pi.sh
+#
+# [aioc]
+# enabled = false
+# mode = "parrot"                 # listen | parrot | beacon | tail_test
+# ptt_method = "cm108"            # or "serial" (DTR/RTS on ttyACM)
+# cos_source = "hw"               # hw | vox | none
+# alsa_device = ""                # empty = auto
+# usb_vid = "1209"
+# usb_pid = "7388"
+# hangtime_ms = 1000
+# beacon_interval_secs = 0
+# beacon_text = "VVV DE FLOW"
+# tail_test_interval_secs = 0     # scheduled repeater cola/tail probe
+# tail_test_tx_ms = 1500
+# tail_listen_ms = 4000
+# parallel_with_tetra = true
+
