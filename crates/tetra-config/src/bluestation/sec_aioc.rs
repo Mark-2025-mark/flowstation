@@ -13,7 +13,7 @@ use toml::Value;
 #[derive(Debug, Clone)]
 pub struct CfgAioc {
     pub enabled: bool,
-    /// `listen` | `parrot` | `beacon` | `tail_test` | `bridge`
+    /// `listen` | `parrot` | `beacon` | `tail_test` | `bridge` | `crossband`
     pub mode: String,
     /// `cm108` (HID) or `serial` (DTR=1 / RTS=0 on ttyACM).
     pub ptt_method: String,
@@ -174,10 +174,10 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
     }
     let mode = src.mode.trim().to_ascii_lowercase();
     match mode.as_str() {
-        "listen" | "parrot" | "beacon" | "tail_test" | "bridge" => {}
+        "listen" | "parrot" | "beacon" | "tail_test" | "bridge" | "crossband" => {}
         _ => {
             return Err(
-                "aioc: mode must be \"listen\", \"parrot\", \"beacon\", \"tail_test\" or \"bridge\""
+                "aioc: mode must be \"listen\", \"parrot\", \"beacon\", \"tail_test\", \"bridge\" or \"crossband\""
                     .into(),
             )
         }

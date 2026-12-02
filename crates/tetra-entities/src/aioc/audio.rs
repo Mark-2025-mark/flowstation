@@ -1,0 +1,153 @@
+//! ALSA PCM via `arecord` / `aplay` (no libasound link — works on Pi with alsa-utils).
+
+use std::io::{Read, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+use tracing::{info, warn};
+
+pub const SAMPLE_RATE: u32 = 8000;
+pub const CHANNELS: u16 = 1;
+
+pub struct Capture {
+    child: Child,
+    stdout: ChildStdout,
+}
+
+pub struct Playback {
+    child: Child,
+    stdin: Option<ChildStdin>,
+}
+
+impl Capture {
+    pub fn open(device: &str) -> std::io::Result<Self> {
+        let mut cmd = Command::new("arecord");
+        cmd.args([
+            "-q",
+            "-t",
+            "raw",
+            "-f",
+            "S16_LE",
+            "-r",
+            &SAMPLE_RATE.to_string(),
+            "-c",
+            &CHANNELS.to_string(),
+            "-D",
+            device,
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+        let mut child = cmd.spawn()?;
+        let stdout = child.stdout.take().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::Other, "arecord missing stdout")
+        })?;
+        info!(device, "AIOC capture (arecord) started");
+        Ok(Self { child, stdout })
+    }
+
+    /// Read up to `max_samples` mono s16le samples. Returns empty on EOF.
+    pub fn read_samples(&mut self, max_samples: usize) -> std::io::Result<Vec<i16>> {
+        let mut buf = vec![0u8; max_samples * 2];
+        let n = self.stdout.read(&mut buf)?;
+        if n == 0 {
+            return Ok(Vec::new());
+        }
+        let usable = n - (n % 2);
+        let mut out = Vec::with_capacity(usable / 2);
+        for chunk in buf[..usable].chunks_exact(2) {
+            out.push(i16::from_le_bytes([chunk[0], chunk[1]]));
+        }
+        Ok(out)
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Playback {
+    pub fn open(device: &str) -> std::io::Result<Self> {
+        let mut cmd = Command::new("aplay");
+        cmd.args([
+            "-q",
+            "-t",
+            "raw",
+            "-f",
+            "S16_LE",
+            "-r",
+            &SAMPLE_RATE.to_string(),
+            "-c",
+            &CHANNELS.to_string(),
+            "-D",
+            device,
+        ])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null());
+        let mut child = cmd.spawn()?;
+        let stdin = child.stdin.take().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::Other, "aplay missing stdin")
+        })?;
+        info!(device, "AIOC playback (aplay) started");
+        Ok(Self {
+            child,
+            stdin: Some(stdin),
+        })
+    }
+
+    pub fn write_samples(&mut self, samples: &[i16]) -> std::io::Result<()> {
+        let Some(stdin) = self.stdin.as_mut() else {
+            return Ok(());
+        };
+        let mut bytes = Vec::with_capacity(samples.len() * 2);
+        for s in samples {
+            bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        stdin.write_all(&bytes)?;
+        stdin.flush()?;
+        Ok(())
+    }
+}
+
+impl Drop for Playback {
+    fn drop(&mut self) {
+        self.stdin.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Prefer configured device, else first ALSA card mentioning AIOC, else a safe guess.
+pub fn resolve_alsa_device(configured: &str, alsa_cards: &[String]) -> String {
+    let c = configured.trim();
+    if !c.is_empty() {
+        return c.to_string();
+    }
+    for card in alsa_cards {
+        let lower = card.to_ascii_lowercase();
+        if lower.contains("aioc") {
+            if let Some(idx) = card.split_whitespace().next().and_then(|s| s.parse::<u32>().ok()) {
+                return format!("plughw:{idx},0");
+            }
+        }
+    }
+    if !alsa_cards.is_empty() {
+        warn!("AIOC: no card labelled AIOC — using plughw:1,0 as guess (override alsa_device)");
+        return "plughw:1,0".into();
+    }
+    "default".into()
+}
+
+/// RMS of s16 samples (0..1 approx).
+pub fn rms(samples: &[i16]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let mut acc = 0.0f64;
+    for s in samples {
+        let v = *s as f64 / i16::MAX as f64;
+        acc += v * v;
+    }
+    ((acc / samples.len() as f64).sqrt()) as f32
+}

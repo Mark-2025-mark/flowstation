@@ -434,6 +434,9 @@ impl SharedConfig {
         if let Some(o) = self.state_read().aioc_override.as_ref() {
             base.enabled = o.enabled;
             base.mode = o.mode.clone();
+            base.ptt_method = o.ptt_method.clone();
+            base.cos_source = o.cos_source.clone();
+            base.alsa_device = o.alsa_device.clone();
             base.parallel_with_tetra = o.parallel_with_tetra;
             base.bridge_tetra_local = o.bridge_tetra_local;
             base.bridge_analog_to_tetra = o.bridge_analog_to_tetra;
@@ -442,6 +445,11 @@ impl SharedConfig {
             base.bridge_issi = o.bridge_issi;
             base.bridge_gssi = o.bridge_gssi;
             base.hangtime_ms = o.hangtime_ms;
+            base.beacon_interval_secs = o.beacon_interval_secs;
+            base.beacon_text = o.beacon_text.clone();
+            base.tail_test_interval_secs = o.tail_test_interval_secs;
+            base.tail_test_tx_ms = o.tail_test_tx_ms;
+            base.tail_listen_ms = o.tail_listen_ms;
             if base.bridge_tetra_local {
                 base.bridge_local_only = true;
             }

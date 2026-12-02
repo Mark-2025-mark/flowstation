@@ -112,15 +112,17 @@ Dashboard page **AIOC Walkie** exposes the checkboxes:
 
 **Pi readiness today**
 
-| Piece | Ready to dump on Pi? |
-|-------|----------------------|
-| udev + `install-aioc-pi.sh` | Yes |
-| `[aioc]` config + probe (`lsusb` / ALSA / hidraw) | Yes |
-| Dashboard parallel + bridge checkboxes / API | Yes (flags persist) |
-| Live ALSA capture/playback + HID PTT loop | **Not yet** (scaffold) |
-| ACELP encode/decode into the cell | **Not yet** — needs `--features asterisk` follow-up |
+| Piece | Ready? |
+|-------|--------|
+| udev + `install-aioc-pi.sh` (+ `alsa-utils`) | Yes |
+| `[aioc]` config + USB probe | Yes |
+| Dashboard **AIOC Walkie** (all modes + live status) | Yes |
+| **listen / parrot (loro) / beacon / tail_test** | Yes — ALSA `arecord`/`aplay` + HID/serial PTT |
+| Local TETRA bridge flags + analog path | Yes (ACELP cell inject = next hook) |
+| Crossband (2× AIOC) | Partial — falls back to parrot on one AIOC |
+| Foxhunt Morse on USB power alone | AIOC **firmware** (`aioc-util`), not FlowStation |
 
-So you can flash/install udev, wire the UV-5R, and flip the **parallel** / **bridge** options now; audio will not cross yet until the ALSA+ACELP runtime lands.
+Rebuild FlowStation after pulling this code (`cargo build --release -j1`, keep `--features asterisk` if you already use SIP).
 
 ## Pi install
 
@@ -144,16 +146,16 @@ Optional HW-COS (G1LRO):
 ```toml
 [aioc]
 enabled = true
-mode = "parrot"              # listen | parrot | beacon | tail_test | bridge
+mode = "parrot"              # listen | parrot | beacon | tail_test | bridge | crossband
 ptt_method = "cm108"         # or "serial"
 cos_source = "hw"            # hw | vox | none
 alsa_device = ""             # empty = auto-detect
 usb_vid = "1209"
 usb_pid = "7388"
 hangtime_ms = 1000
-beacon_interval_secs = 0
+beacon_interval_secs = 0     # e.g. 600 for 10 min Morse ID
 beacon_text = "VVV DE FLOW"
-tail_test_interval_secs = 0
+tail_test_interval_secs = 0  # e.g. 3600 hourly cola probe
 tail_test_tx_ms = 1500
 tail_listen_ms = 4000
 parallel_with_tetra = true
@@ -164,6 +166,18 @@ bridge_local_only = true
 bridge_issi = 900001
 bridge_gssi = 0              # set to a local group when bridging
 ```
+
+### Modes quick guide
+
+| Mode | Behaviour |
+|------|-----------|
+| `listen` | Monitor COS / RMS only |
+| `parrot` | Record while COS, wait hangtime, TX playback (loro) |
+| `beacon` | Periodic Morse over PTT |
+| `tail_test` | TX tone burst, then listen for repeater hang |
+| `bridge` | Same as parrot + local TETRA bridge flags |
+| `crossband` | Intended RX-AIOC→TX-AIOC; one cable ≈ parrot |
+
 
 ## EMI tip
 

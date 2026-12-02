@@ -887,12 +887,12 @@ voice_service = true
 # ALSA audio + HID CM108 PTT/COS + ttyACM. Separate from SXceiver — can run in
 # parallel with TETRA unless parallel_with_tetra = false (then use front-end switch).
 # Local TETRA ↔ analog bridge: dashboard "AIOC Walkie" checkboxes; never Brew/net.
-# Live audio path still needs ALSA+ACELP follow-up (--features asterisk).
+# Analog runtime uses arecord/aplay + HID/serial PTT (install alsa-utils).
 # See contrib/aioc/README.md and: sudo bash contrib/aioc/install-aioc-pi.sh
 #
 # [aioc]
 # enabled = false
-# mode = "parrot"                 # listen | parrot | beacon | tail_test | bridge
+# mode = "parrot"                 # listen | parrot | beacon | tail_test | bridge | crossband
 # ptt_method = "cm108"            # or "serial" (DTR/RTS on ttyACM)
 # cos_source = "hw"               # hw | vox | none
 # alsa_device = ""                # empty = auto

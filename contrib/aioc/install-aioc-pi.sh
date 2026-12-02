@@ -16,6 +16,14 @@ install -m 0644 "$RULES_SRC" "$RULES_DST"
 udevadm control --reload-rules
 udevadm trigger
 
+# arecord/aplay drive the AIOC PCM path (no libasound link in FlowStation).
+if command -v apt-get >/dev/null 2>&1; then
+  if ! command -v arecord >/dev/null 2>&1 || ! command -v aplay >/dev/null 2>&1; then
+    apt-get update -qq || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq alsa-utils || true
+  fi
+fi
+
 # Groups for HID + serial (Debian/Raspberry Pi OS).
 for g in plugdev dialout audio; do
   getent group "$g" >/dev/null 2>&1 || groupadd --system "$g" || true
