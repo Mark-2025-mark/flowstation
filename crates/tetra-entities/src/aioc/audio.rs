@@ -118,24 +118,31 @@ impl Drop for Playback {
     }
 }
 
-/// Prefer configured device, else first ALSA card mentioning AIOC, else a safe guess.
+/// True if an `/proc/asound/cards` line looks like the G1LRO / skuep AIOC.
+pub fn card_looks_like_aioc(line: &str) -> bool {
+    let u = line.to_ascii_uppercase();
+    u.contains("AIOC")
+        || u.contains("ALL-IN-ONE")
+        || u.contains("ALLINONE")
+        || u.contains("ALL_IN_ONE")
+        || (u.contains("1209") && u.contains("7388"))
+}
+
+/// Prefer configured device, else first ALSA card matching AIOC / All-In-One-Cable.
 pub fn resolve_alsa_device(configured: &str, alsa_cards: &[String]) -> String {
     let c = configured.trim();
     if !c.is_empty() {
         return c.to_string();
     }
     for card in alsa_cards {
-        let lower = card.to_ascii_lowercase();
-        if lower.contains("aioc") {
+        if card_looks_like_aioc(card) {
             if let Some(idx) = card.split_whitespace().next().and_then(|s| s.parse::<u32>().ok()) {
                 return format!("plughw:{idx},0");
             }
         }
     }
-    if !alsa_cards.is_empty() {
-        warn!("AIOC: no card labelled AIOC — using plughw:1,0 as guess (override alsa_device)");
-        return "plughw:1,0".into();
-    }
+    // Never guess SX1255 / Headphones — force an explicit override instead.
+    warn!("AIOC: no All-In-One-Cable / AIOC ALSA card found — set alsa_device (e.g. plughw:3,0)");
     "default".into()
 }
 
@@ -150,4 +157,25 @@ pub fn rms(samples: &[i16]) -> f32 {
         acc += v * v;
     }
     ((acc / samples.len() as f64).sqrt()) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_allinonecable_card_name() {
+        let line = " 3 [AllInOneCable  ]: USB-Audio - All-In-One-Cable";
+        assert!(card_looks_like_aioc(line));
+        let cards = vec![line.to_string()];
+        assert_eq!(resolve_alsa_device("", &cards), "plughw:3,0");
+    }
+
+    #[test]
+    fn configured_device_wins() {
+        assert_eq!(
+            resolve_alsa_device("plughw:3,0", &[" 1 [SX1255]".into()]),
+            "plughw:3,0"
+        );
+    }
 }

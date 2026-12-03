@@ -138,7 +138,13 @@ fn find_alsa_cards_mentioning_aioc() -> Vec<String> {
     text.lines()
         .filter(|l| {
             let u = l.to_ascii_uppercase();
-            u.contains("AIOC") || u.contains("1209") || u.contains("CM108") || u.contains("USB")
+            // G1LRO enumerates as "All-In-One-Cable" / "AllInOneCable", not always "AIOC".
+            u.contains("AIOC")
+                || u.contains("ALL-IN-ONE")
+                || u.contains("ALLINONE")
+                || u.contains("ALL_IN_ONE")
+                || u.contains("1209")
+                || u.contains("CM108")
         })
         .map(|l| l.trim().to_string())
         .collect()
