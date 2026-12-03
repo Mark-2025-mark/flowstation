@@ -69,7 +69,6 @@ impl AiocWorker {
         let mut tail_deadline = Instant::now();
         let mut cos_latched = false;
         let mut tx_count: u64 = 0;
-        let mut last_rms = 0.0f32;
         let mut last_enabled = false;
         let mut last_mode = String::new();
 
@@ -177,7 +176,7 @@ impl AiocWorker {
                 session = None;
                 continue;
             }
-            last_rms = audio::rms(&samples);
+            let last_rms = audio::rms(&samples);
 
             let hw_cos = sess.ptt.read_hw_cos();
             let cos = match aioc.cos_source.as_str() {
