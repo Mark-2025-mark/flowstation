@@ -118,12 +118,14 @@ Dashboard page **AIOC Walkie** exposes the checkboxes:
 | `[aioc]` config + USB probe | Yes |
 | Dashboard **AIOC Walkie** (all modes + live status) | Yes |
 | **listen / parrot (loro) / beacon / tail_test** | Yes — ALSA `arecord`/`aplay` + HID/serial PTT |
-| Local TETRA bridge flags + analog path | Yes (ACELP cell inject = next hook) |
+| Local TETRA bridge + ACELP bus | Yes — PCM always; ACELP with `--features asterisk`; inject on active DL circuit |
 | Crossband (2× AIOC) | Partial — falls back to parrot on one AIOC |
 | Foxhunt Morse on USB power alone | AIOC **firmware** (`aioc-util`), not FlowStation |
 | Dual path: Baofeng UV-5R vs RT3S | Yes — `radio_profile` |
-| UV-5R CHIRP codeplug read/select/write+reboot | Scaffold (`contrib/aioc/uv5r_clone.sh` + dashboard) |
-| RT3S + RadioFoundry remote (VFO/A-B) | Scaffold (HTTP/rigctl probe + privacy note) |
+| UV-5R CHIRP codeplug read/select/write+reboot | Yes (`contrib/aioc/uv5r_clone.sh` + dashboard) |
+| RT3S + RadioFoundry remote (VFO/A-B/PTT/freq) | Yes — Hamlib NET rigctl from dashboard |
+| RT3S firmware wizard (backup / RF / stock) | Yes — needs `rfoundry` or web installer; DFU = PTT+SK1 (not AIOC) |
+| Codeplug converter + radio limits | Yes — dashboard **Codeplug Convert** |
 
 ### Radio profiles
 
@@ -151,10 +153,19 @@ Yes, FlowStation can orchestrate: probe USB DFU → backup → install RadioFoun
 
 Rebuild FlowStation after pulling this code (`cargo build --release -j1`, keep `--features asterisk` if you already use SIP).
 
-## Pi install
+## Pi install / full update (low RAM)
+
+One shot (swap ~2G, `cargo -j1 --features asterisk`, restart):
 
 ```bash
 cd /root/flowstation   # or your clone
+sudo bash contrib/aioc/install-flowstation-pi.sh
+```
+
+AIOC udev only:
+
+```bash
+cd /root/flowstation
 sudo bash contrib/aioc/install-aioc-pi.sh
 # unplug/replug AIOC; new SSH session if groups changed
 lsusb | grep 1209:7388

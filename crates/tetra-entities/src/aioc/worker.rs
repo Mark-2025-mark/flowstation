@@ -209,8 +209,31 @@ impl AiocWorker {
                     note = "listen — monitoring COS/audio".into();
                 }
                 "parrot" | "bridge" | "crossband" => {
-                    // Analog parrot / store-and-forward. Bridge/crossband reuse the same
-                    // analog path; TETRA inject is status-noted until ACELP hook lands.
+                    // Analog parrot / store-and-forward. Bridge also feeds the TETRA bus.
+                    if mode == "bridge"
+                        && aioc.bridge_tetra_local
+                        && aioc.bridge_analog_to_tetra
+                        && cos
+                    {
+                        super::bridge::push_ul_pcm(&samples);
+                    }
+                    // TETRA → AIOC TX when bridge downlink has PCM and channel is idle.
+                    if mode == "bridge"
+                        && aioc.bridge_tetra_local
+                        && aioc.bridge_tetra_to_analog
+                        && !cos
+                        && matches!(phase, Phase::Idle | Phase::BeaconWait)
+                    {
+                        let dl = super::bridge::take_dl_pcm(CHUNK);
+                        if dl.len() >= CHUNK / 4 {
+                            sess.ptt.set_ptt(true);
+                            ptt_keyed = true;
+                            let _ = sess.playback.write_samples(&dl);
+                            sess.ptt.set_ptt(false);
+                            ptt_keyed = false;
+                            tx_count = tx_count.saturating_add(1);
+                        }
+                    }
                     match phase {
                         Phase::Idle | Phase::BeaconWait | Phase::TailTx | Phase::TailListen => {
                             if cos {
@@ -240,6 +263,12 @@ impl AiocWorker {
                                 phase = Phase::Recording;
                             } else if Instant::now() >= hang_deadline {
                                 if record.len() > SAMPLE_RATE as usize / 5 {
+                                    if mode == "bridge"
+                                        && aioc.bridge_tetra_local
+                                        && aioc.bridge_analog_to_tetra
+                                    {
+                                        super::bridge::push_ul_pcm(&record);
+                                    }
                                     play_pos = 0;
                                     sess.ptt.set_ptt(true);
                                     ptt_keyed = true;
@@ -264,7 +293,6 @@ impl AiocWorker {
                                 play_pos = end;
                             }
                             if play_pos >= record.len() {
-                                // short tail of silence
                                 let _ = sess.playback.write_samples(&vec![0i16; CHUNK]);
                                 sess.ptt.set_ptt(false);
                                 ptt_keyed = false;
@@ -274,10 +302,17 @@ impl AiocWorker {
                         }
                     }
                     if mode == "bridge" {
+                        let st = super::bridge::stats();
                         note = if aioc.bridge_tetra_local {
                             format!(
-                                "parrot+bridge armed (local GSSI {} ISSI {}) — analog path live; TETRA ACELP inject follows",
-                                aioc.bridge_gssi, aioc.bridge_issi
+                                "bridge GSSI {} ISSI {} · UL pcm/tmd {}/{} · DL pcm/tmd {}/{} · {}",
+                                aioc.bridge_gssi,
+                                aioc.bridge_issi,
+                                st.ul_pcm_samples,
+                                st.ul_tmd_blocks,
+                                st.dl_pcm_samples,
+                                st.dl_tmd_blocks,
+                                st.note
                             )
                         } else {
                             "bridge mode — enable bridge_tetra_local + GSSI".into()

@@ -10,12 +10,13 @@
 //! - `parrot` — store-and-forward loro (record on COS, TX after hangtime)
 //! - `beacon` — periodic Morse ID over PTT
 //! - `tail_test` — TX burst then listen for repeater hang/cola
-//! - `bridge` — parrot analog path + local TETRA bridge flags (ACELP inject next)
+//! - `bridge` — parrot + local TETRA↔AIOC bus (ACELP when built with `--features asterisk`)
 //! - `crossband` — dual-AIOC path when available; single AIOC falls back to parrot
 //!
 //! Foxhunt Morse on USB power alone is **firmware** (`aioc-util` / flash UI), not this worker.
 
 pub mod audio;
+pub mod bridge;
 pub mod codeplug_uv5r;
 pub mod firmware_rt3s;
 pub mod morse;
