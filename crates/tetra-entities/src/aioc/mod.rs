@@ -17,6 +17,7 @@
 
 pub mod audio;
 pub mod codeplug_uv5r;
+pub mod firmware_rt3s;
 pub mod morse;
 pub mod probe;
 pub mod ptt;

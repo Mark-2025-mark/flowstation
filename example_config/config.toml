@@ -919,4 +919,6 @@ voice_service = true
 # rf_rigctl_port = 4532
 # rf_usrp_port = 34001
 # rf_build_profile = "amateur"    # amateur (no privacy/AES) | full | commercial
+# rf_stock_firmware_path = ""     # Retevis/TYT stock .bin (codec/key + rollback)
+# rf_backup_dir = "/var/lib/flowstation/rt3s-backup"
 

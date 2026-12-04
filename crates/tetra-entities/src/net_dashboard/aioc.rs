@@ -32,7 +32,9 @@ pub fn write_aioc_to_toml(config_path: &str, ov: &AiocRuntimeOverride) -> std::i
          rf_http_port = {}\n\
          rf_rigctl_port = {}\n\
          rf_usrp_port = {}\n\
-         rf_build_profile = \"{}\"\n",
+         rf_build_profile = \"{}\"\n\
+         rf_stock_firmware_path = \"{}\"\n\
+         rf_backup_dir = \"{}\"\n",
         ov.enabled,
         ov.mode,
         ov.ptt_method,
@@ -58,7 +60,9 @@ pub fn write_aioc_to_toml(config_path: &str, ov: &AiocRuntimeOverride) -> std::i
         ov.rf_http_port,
         ov.rf_rigctl_port,
         ov.rf_usrp_port,
-        ov.rf_build_profile.replace('"', "")
+        ov.rf_build_profile.replace('"', ""),
+        ov.rf_stock_firmware_path.replace('"', ""),
+        ov.rf_backup_dir.replace('"', "")
     );
     let new_text = replace_or_append_section(&text, "[aioc]", &section);
     std::fs::write(config_path, new_text)

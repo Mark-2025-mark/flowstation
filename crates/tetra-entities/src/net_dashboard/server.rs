@@ -2803,6 +2803,13 @@ fn handle_connection(
         let mut s = stream;
         drain_http_headers(&mut s);
         serve_aioc_radiofoundry_get(s, &shared_config);
+    } else if req_line.contains("GET /api/aioc/firmware") {
+        let mut s = stream;
+        drain_http_headers(&mut s);
+        serve_aioc_firmware_get(s, &shared_config);
+    } else if req_line.contains("POST /api/aioc/firmware") {
+        let (inner, body_str) = read_post_body(stream);
+        serve_aioc_firmware_post(inner, &shared_config, &body_str);
     } else if req_line.contains("GET /api/aioc") {
         let mut s = stream;
         drain_http_headers(&mut s);
@@ -3961,6 +3968,8 @@ fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluest
         "rf_rigctl_port": aioc.rf_rigctl_port,
         "rf_usrp_port": aioc.rf_usrp_port,
         "rf_build_profile": aioc.rf_build_profile,
+        "rf_stock_firmware_path": aioc.rf_stock_firmware_path,
+        "rf_backup_dir": aioc.rf_backup_dir,
         "rf_privacy_note": crate::aioc::radiofoundry::privacy_note_for(&aioc.rf_build_profile),
         "usb_vid": aioc.usb_vid,
         "usb_pid": aioc.usb_pid,
@@ -4084,6 +4093,12 @@ fn serve_aioc_post(
         .map(|n| n as u16)
         .unwrap_or(cur.rf_usrp_port);
     dto.rf_build_profile = as_str("rf_build_profile", &cur.rf_build_profile);
+    dto.rf_stock_firmware_path = json
+        .get("rf_stock_firmware_path")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| cur.rf_stock_firmware_path.clone());
+    dto.rf_backup_dir = as_str("rf_backup_dir", &cur.rf_backup_dir);
 
     let patched = match apply_aioc_patch(dto) {
         Ok(c) => c,
@@ -4120,6 +4135,8 @@ fn serve_aioc_post(
         rf_rigctl_port: patched.rf_rigctl_port,
         rf_usrp_port: patched.rf_usrp_port,
         rf_build_profile: patched.rf_build_profile.clone(),
+        rf_stock_firmware_path: patched.rf_stock_firmware_path.clone(),
+        rf_backup_dir: patched.rf_backup_dir.clone(),
     };
 
     {
@@ -4151,6 +4168,8 @@ fn serve_aioc_post(
         "radio_profile": ov.radio_profile,
         "rf_host": ov.rf_host,
         "rf_build_profile": ov.rf_build_profile,
+        "rf_stock_firmware_path": ov.rf_stock_firmware_path,
+        "rf_backup_dir": ov.rf_backup_dir,
         "hangtime_ms": ov.hangtime_ms,
         "beacon_interval_secs": ov.beacon_interval_secs,
         "audio_runtime": "alsa-arecord-aplay",
@@ -4347,6 +4366,93 @@ fn serve_aioc_radiofoundry_get(
         &aioc.rf_build_profile,
     );
     http_json_response(stream, 200, &serde_json::to_string(&st).unwrap_or_else(|_| "{}".into()));
+}
+
+/// GET /api/aioc/firmware — RT3S DFU probe + backup/stock paths + job.
+fn serve_aioc_firmware_get(
+    stream: TcpStream,
+    shared_config: &Option<tetra_config::bluestation::SharedConfig>,
+) {
+    let aioc = match shared_config {
+        Some(cfg) => cfg.effective_aioc(),
+        None => tetra_config::bluestation::CfgAioc::default(),
+    };
+    let aioc_usb = crate::aioc::probe_aioc(&aioc).usb_present;
+    let probe = crate::aioc::firmware_rt3s::probe(
+        &aioc.rf_stock_firmware_path,
+        &aioc.rf_backup_dir,
+        aioc_usb,
+    );
+    let job = crate::aioc::firmware_rt3s::job_status();
+    http_json_response(
+        stream,
+        200,
+        &serde_json::json!({ "probe": probe, "job": job }).to_string(),
+    );
+}
+
+/// POST /api/aioc/firmware — backup | install_rf | restore_stock (needs DFU + rfoundry).
+fn serve_aioc_firmware_post(
+    stream: TcpStream,
+    shared_config: &Option<tetra_config::bluestation::SharedConfig>,
+    body: &str,
+) {
+    let json: serde_json::Value = match serde_json::from_str(body.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            http_response(stream, 400, &format!("Invalid JSON: {e}"));
+            return;
+        }
+    };
+    let aioc = match shared_config {
+        Some(cfg) => cfg.effective_aioc(),
+        None => {
+            http_response(stream, 503, "Config not available");
+            return;
+        }
+    };
+    let action = json
+        .get("action")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let stock = json
+        .get("stock_path")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| aioc.rf_stock_firmware_path.clone());
+    let backup_dir = json
+        .get("backup_dir")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| aioc.rf_backup_dir.clone());
+
+    let job = match action.as_str() {
+        "backup" => crate::aioc::firmware_rt3s::start_backup(&stock, &backup_dir),
+        "install_rf" => crate::aioc::firmware_rt3s::start_install_radiofoundry(&stock, &backup_dir),
+        "restore_stock" => crate::aioc::firmware_rt3s::start_restore_stock(&stock, &backup_dir),
+        _ => {
+            http_response(
+                stream,
+                400,
+                "action must be backup | install_rf | restore_stock",
+            );
+            return;
+        }
+    };
+    http_json_response(
+        stream,
+        200,
+        &serde_json::json!({
+            "ok": true,
+            "job": job,
+            "note": "DFU requires PTT+SK1 at power-on on the radio USB cable — AIOC cannot enter HT DFU."
+        })
+        .to_string(),
+    );
 }
 
 /// GET /api/pmr-repeater — dashboard switch + resolved PMR446 frequencies.
