@@ -2792,6 +2792,17 @@ fn handle_connection(
     } else if req_line.contains("POST /api/pmr-repeater") {
         let (inner, body_str) = read_post_body(stream);
         serve_pmr_repeater_post(inner, &shared_config, &config_path, &body_str);
+    } else if req_line.contains("GET /api/aioc/codeplug") {
+        let mut s = stream;
+        drain_http_headers(&mut s);
+        serve_aioc_codeplug_get(s, &shared_config);
+    } else if req_line.contains("POST /api/aioc/codeplug") {
+        let (inner, body_str) = read_post_body(stream);
+        serve_aioc_codeplug_post(inner, &shared_config, &body_str);
+    } else if req_line.contains("GET /api/aioc/radiofoundry") {
+        let mut s = stream;
+        drain_http_headers(&mut s);
+        serve_aioc_radiofoundry_get(s, &shared_config);
     } else if req_line.contains("GET /api/aioc") {
         let mut s = stream;
         drain_http_headers(&mut s);
@@ -3942,6 +3953,15 @@ fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluest
         "tail_test_interval_secs": aioc.tail_test_interval_secs,
         "tail_test_tx_ms": aioc.tail_test_tx_ms,
         "tail_listen_ms": aioc.tail_listen_ms,
+        "radio_profile": aioc.radio_profile,
+        "codeplug_tty": aioc.codeplug_tty,
+        "codeplug_image_path": aioc.codeplug_image_path,
+        "rf_host": aioc.rf_host,
+        "rf_http_port": aioc.rf_http_port,
+        "rf_rigctl_port": aioc.rf_rigctl_port,
+        "rf_usrp_port": aioc.rf_usrp_port,
+        "rf_build_profile": aioc.rf_build_profile,
+        "rf_privacy_note": crate::aioc::radiofoundry::privacy_note_for(&aioc.rf_build_profile),
         "usb_vid": aioc.usb_vid,
         "usb_pid": aioc.usb_pid,
         "audio_runtime": "alsa-arecord-aplay",
@@ -4036,6 +4056,34 @@ fn serve_aioc_post(
     dto.bridge_local_only = true; // always local-only for the bridge
     dto.bridge_issi = as_u32("bridge_issi", cur.bridge_issi);
     dto.bridge_gssi = as_u32("bridge_gssi", cur.bridge_gssi);
+    dto.radio_profile = as_str("radio_profile", &cur.radio_profile);
+    dto.codeplug_tty = json
+        .get("codeplug_tty")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| cur.codeplug_tty.clone());
+    dto.codeplug_image_path = as_str("codeplug_image_path", &cur.codeplug_image_path);
+    dto.rf_host = json
+        .get("rf_host")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| cur.rf_host.clone());
+    dto.rf_http_port = json
+        .get("rf_http_port")
+        .and_then(|x| x.as_u64())
+        .map(|n| n as u16)
+        .unwrap_or(cur.rf_http_port);
+    dto.rf_rigctl_port = json
+        .get("rf_rigctl_port")
+        .and_then(|x| x.as_u64())
+        .map(|n| n as u16)
+        .unwrap_or(cur.rf_rigctl_port);
+    dto.rf_usrp_port = json
+        .get("rf_usrp_port")
+        .and_then(|x| x.as_u64())
+        .map(|n| n as u16)
+        .unwrap_or(cur.rf_usrp_port);
+    dto.rf_build_profile = as_str("rf_build_profile", &cur.rf_build_profile);
 
     let patched = match apply_aioc_patch(dto) {
         Ok(c) => c,
@@ -4064,6 +4112,14 @@ fn serve_aioc_post(
         tail_test_interval_secs: patched.tail_test_interval_secs,
         tail_test_tx_ms: patched.tail_test_tx_ms,
         tail_listen_ms: patched.tail_listen_ms,
+        radio_profile: patched.radio_profile.clone(),
+        codeplug_tty: patched.codeplug_tty.clone(),
+        codeplug_image_path: patched.codeplug_image_path.clone(),
+        rf_host: patched.rf_host.clone(),
+        rf_http_port: patched.rf_http_port,
+        rf_rigctl_port: patched.rf_rigctl_port,
+        rf_usrp_port: patched.rf_usrp_port,
+        rf_build_profile: patched.rf_build_profile.clone(),
     };
 
     {
@@ -4092,12 +4148,205 @@ fn serve_aioc_post(
         "bridge_local_only": ov.bridge_local_only,
         "bridge_issi": ov.bridge_issi,
         "bridge_gssi": ov.bridge_gssi,
+        "radio_profile": ov.radio_profile,
+        "rf_host": ov.rf_host,
+        "rf_build_profile": ov.rf_build_profile,
         "hangtime_ms": ov.hangtime_ms,
         "beacon_interval_secs": ov.beacon_interval_secs,
         "audio_runtime": "alsa-arecord-aplay",
         "note": "Saved. Worker picks up settings live — plug AIOC and use parrot/beacon/tail_test/bridge."
     });
     http_json_response(stream, 200, &body.to_string());
+}
+
+/// GET /api/aioc/codeplug — UV-5R image channels + clone job status.
+fn serve_aioc_codeplug_get(
+    stream: TcpStream,
+    shared_config: &Option<tetra_config::bluestation::SharedConfig>,
+) {
+    let aioc = match shared_config {
+        Some(cfg) => cfg.effective_aioc(),
+        None => tetra_config::bluestation::CfgAioc::default(),
+    };
+    let job = crate::aioc::codeplug_uv5r::job_status();
+    let (channels, filled) = match crate::aioc::codeplug_uv5r::list_from_path(&aioc.codeplug_image_path)
+    {
+        Ok(v) => v,
+        Err(_) => (Vec::new(), 0),
+    };
+    let body = serde_json::json!({
+        "radio_profile": aioc.radio_profile,
+        "image_path": aioc.codeplug_image_path,
+        "tty": aioc.codeplug_tty,
+        "filled_channels": filled,
+        "channels": channels,
+        "job": job,
+        "note": "UV-5R has no live CAT/A-B. Read/edit/write via CHIRP-compatible image; write reboots the radio briefly."
+    });
+    http_json_response(stream, 200, &body.to_string());
+}
+
+/// POST /api/aioc/codeplug — clone read/write or edit a channel in the cached image.
+fn serve_aioc_codeplug_post(
+    stream: TcpStream,
+    shared_config: &Option<tetra_config::bluestation::SharedConfig>,
+    body: &str,
+) {
+    let json: serde_json::Value = match serde_json::from_str(body.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            http_response(stream, 400, &format!("Invalid JSON: {e}"));
+            return;
+        }
+    };
+    let aioc = match shared_config {
+        Some(cfg) => cfg.effective_aioc(),
+        None => {
+            http_response(stream, 503, "Config not available");
+            return;
+        }
+    };
+    let action = json
+        .get("action")
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let tty = json
+        .get("tty")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| {
+            if aioc.codeplug_tty.is_empty() {
+                crate::aioc::probe_aioc(&aioc)
+                    .tty_acm_paths
+                    .first()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default()
+            } else {
+                aioc.codeplug_tty.clone()
+            }
+        });
+    let image_path = json
+        .get("image_path")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| aioc.codeplug_image_path.clone());
+
+    match action.as_str() {
+        "read" => {
+            if tty.is_empty() {
+                http_response(stream, 400, "No ttyACM for clone (set codeplug_tty or plug AIOC)");
+                return;
+            }
+            let job = crate::aioc::codeplug_uv5r::start_clone_read(&image_path, &tty);
+            http_json_response(stream, 200, &serde_json::json!({ "ok": true, "job": job }).to_string());
+        }
+        "write" => {
+            if tty.is_empty() {
+                http_response(stream, 400, "No ttyACM for clone write");
+                return;
+            }
+            let job = crate::aioc::codeplug_uv5r::start_clone_write(&image_path, &tty);
+            http_json_response(stream, 200, &serde_json::json!({ "ok": true, "job": job }).to_string());
+        }
+        "set_channel" => {
+            let index = json.get("index").and_then(|x| x.as_u64()).unwrap_or(999) as u16;
+            let rx_hz = json.get("rx_hz").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+            let tx_hz = json.get("tx_hz").and_then(|x| x.as_u64()).unwrap_or(rx_hz as u64) as u32;
+            if rx_hz == 0 {
+                http_response(stream, 400, "rx_hz required");
+                return;
+            }
+            let mut img = match crate::aioc::codeplug_uv5r::load_image(&image_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    http_response(stream, 400, &e);
+                    return;
+                }
+            };
+            if let Err(e) = crate::aioc::codeplug_uv5r::set_channel_freq(&mut img, index, rx_hz, tx_hz)
+            {
+                http_response(stream, 400, &e);
+                return;
+            }
+            if let Err(e) = crate::aioc::codeplug_uv5r::save_image(&image_path, &img) {
+                http_response(stream, 500, &e);
+                return;
+            }
+            let (channels, filled) =
+                crate::aioc::codeplug_uv5r::list_from_path(&image_path).unwrap_or_default();
+            http_json_response(
+                stream,
+                200,
+                &serde_json::json!({
+                    "ok": true,
+                    "filled_channels": filled,
+                    "channels": channels,
+                    "note": "Channel saved in image — use action=write to program the radio (reboot)."
+                })
+                .to_string(),
+            );
+        }
+        "copy_channel" => {
+            let from = json.get("from").and_then(|x| x.as_u64()).unwrap_or(999) as u16;
+            let to = json.get("to").and_then(|x| x.as_u64()).unwrap_or(999) as u16;
+            let mut img = match crate::aioc::codeplug_uv5r::load_image(&image_path) {
+                Ok(b) => b,
+                Err(e) => {
+                    http_response(stream, 400, &e);
+                    return;
+                }
+            };
+            if let Err(e) = crate::aioc::codeplug_uv5r::copy_channel(&mut img, from, to) {
+                http_response(stream, 400, &e);
+                return;
+            }
+            if let Err(e) = crate::aioc::codeplug_uv5r::save_image(&image_path, &img) {
+                http_response(stream, 500, &e);
+                return;
+            }
+            let (channels, filled) =
+                crate::aioc::codeplug_uv5r::list_from_path(&image_path).unwrap_or_default();
+            http_json_response(
+                stream,
+                200,
+                &serde_json::json!({
+                    "ok": true,
+                    "filled_channels": filled,
+                    "channels": channels,
+                    "note": format!("Copied CH{from:03} → CH{to:03} in image. Write to radio to apply + reboot.")
+                })
+                .to_string(),
+            );
+        }
+        _ => http_response(
+            stream,
+            400,
+            "action must be read | write | set_channel | copy_channel",
+        ),
+    }
+}
+
+/// GET /api/aioc/radiofoundry — probe RadioFoundry HTTP/rigctl + privacy note.
+fn serve_aioc_radiofoundry_get(
+    stream: TcpStream,
+    shared_config: &Option<tetra_config::bluestation::SharedConfig>,
+) {
+    let aioc = match shared_config {
+        Some(cfg) => cfg.effective_aioc(),
+        None => tetra_config::bluestation::CfgAioc::default(),
+    };
+    let st = crate::aioc::radiofoundry::probe(
+        &aioc.rf_host,
+        aioc.rf_http_port,
+        aioc.rf_rigctl_port,
+        aioc.rf_usrp_port,
+        &aioc.rf_build_profile,
+    );
+    http_json_response(stream, 200, &serde_json::to_string(&st).unwrap_or_else(|_| "{}".into()));
 }
 
 /// GET /api/pmr-repeater — dashboard switch + resolved PMR446 frequencies.

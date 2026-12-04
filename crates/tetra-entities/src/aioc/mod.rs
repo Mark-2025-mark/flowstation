@@ -16,9 +16,11 @@
 //! Foxhunt Morse on USB power alone is **firmware** (`aioc-util` / flash UI), not this worker.
 
 pub mod audio;
+pub mod codeplug_uv5r;
 pub mod morse;
 pub mod probe;
 pub mod ptt;
+pub mod radiofoundry;
 pub mod status;
 pub mod worker;
 
