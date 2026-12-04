@@ -3955,63 +3955,73 @@ fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluest
     };
     let probe = crate::aioc::probe_aioc(&aioc);
     let rt = crate::aioc::get_aioc_status();
-    let body = serde_json::json!({
-        "enabled": aioc.enabled,
-        "mode": aioc.mode,
-        "ptt_method": aioc.ptt_method,
-        "cos_source": aioc.cos_source,
-        "alsa_device": aioc.alsa_device,
-        "parallel_with_tetra": aioc.parallel_with_tetra,
-        "bridge_tetra_local": aioc.bridge_tetra_local,
-        "bridge_analog_to_tetra": aioc.bridge_analog_to_tetra,
-        "bridge_tetra_to_analog": aioc.bridge_tetra_to_analog,
-        "bridge_local_only": aioc.bridge_local_only,
-        "bridge_issi": aioc.bridge_issi,
-        "bridge_gssi": aioc.bridge_gssi,
-        "hangtime_ms": aioc.hangtime_ms,
-        "beacon_interval_secs": aioc.beacon_interval_secs,
-        "beacon_text": aioc.beacon_text,
-        "tail_test_interval_secs": aioc.tail_test_interval_secs,
-        "tail_test_tx_ms": aioc.tail_test_tx_ms,
-        "tail_listen_ms": aioc.tail_listen_ms,
-        "radio_profile": aioc.radio_profile,
-        "codeplug_tty": aioc.codeplug_tty,
-        "codeplug_image_path": aioc.codeplug_image_path,
-        "rf_host": aioc.rf_host,
-        "rf_http_port": aioc.rf_http_port,
-        "rf_rigctl_port": aioc.rf_rigctl_port,
-        "rf_usrp_port": aioc.rf_usrp_port,
-        "rf_build_profile": aioc.rf_build_profile,
-        "rf_stock_firmware_path": aioc.rf_stock_firmware_path,
-        "rf_backup_dir": aioc.rf_backup_dir,
-        "rf_privacy_note": crate::aioc::radiofoundry::privacy_note_for(&aioc.rf_build_profile),
-        "usb_vid": aioc.usb_vid,
-        "usb_pid": aioc.usb_pid,
-        "audio_runtime": "alsa-arecord-aplay",
-        "runtime": {
-            "running": rt.running,
-            "state": rt.state,
-            "usb_present": rt.usb_present,
-            "alsa_device": rt.alsa_device,
-            "ptt_backend": rt.ptt_backend,
-            "cos_active": rt.cos_active,
-            "ptt_keyed": rt.ptt_keyed,
-            "last_rms": rt.last_rms,
-            "record_secs": rt.record_secs,
-            "tx_count": rt.tx_count,
-            "note": rt.note,
-        },
-        "probe": {
-            "usb_present": probe.usb_present,
-            "vid_pid": probe.vid_pid,
-            "hidraw": probe.hidraw_paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-            "tty_acm": probe.tty_acm_paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
-            "alsa_cards": probe.alsa_cards,
-            "notes": probe.notes,
-        },
-        "note": "Analog modes live. Local TETRA bridge bus + ACELP (asterisk build) inject onto active DL circuits. RadioFoundry rigctl control live. Foxhunt Morse = AIOC firmware."
+    // Build the payload with a Map (not one giant `json!{}`): a single
+    // `serde_json::json!` with ~35 keys + nested objects blows the default
+    // macro recursion_limit=128 on release builds (seen on Pi / arm64).
+    let runtime = serde_json::json!({
+        "running": rt.running,
+        "state": rt.state,
+        "usb_present": rt.usb_present,
+        "alsa_device": rt.alsa_device,
+        "ptt_backend": rt.ptt_backend,
+        "cos_active": rt.cos_active,
+        "ptt_keyed": rt.ptt_keyed,
+        "last_rms": rt.last_rms,
+        "record_secs": rt.record_secs,
+        "tx_count": rt.tx_count,
+        "note": rt.note,
     });
-    http_json_response(stream, 200, &body.to_string());
+    let probe_json = serde_json::json!({
+        "usb_present": probe.usb_present,
+        "vid_pid": probe.vid_pid,
+        "hidraw": probe.hidraw_paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "tty_acm": probe.tty_acm_paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(),
+        "alsa_cards": probe.alsa_cards,
+        "notes": probe.notes,
+    });
+    let mut body = serde_json::Map::new();
+    body.insert("enabled".into(), aioc.enabled.into());
+    body.insert("mode".into(), aioc.mode.into());
+    body.insert("ptt_method".into(), aioc.ptt_method.into());
+    body.insert("cos_source".into(), aioc.cos_source.into());
+    body.insert("alsa_device".into(), aioc.alsa_device.into());
+    body.insert("parallel_with_tetra".into(), aioc.parallel_with_tetra.into());
+    body.insert("bridge_tetra_local".into(), aioc.bridge_tetra_local.into());
+    body.insert("bridge_analog_to_tetra".into(), aioc.bridge_analog_to_tetra.into());
+    body.insert("bridge_tetra_to_analog".into(), aioc.bridge_tetra_to_analog.into());
+    body.insert("bridge_local_only".into(), aioc.bridge_local_only.into());
+    body.insert("bridge_issi".into(), aioc.bridge_issi.into());
+    body.insert("bridge_gssi".into(), aioc.bridge_gssi.into());
+    body.insert("hangtime_ms".into(), aioc.hangtime_ms.into());
+    body.insert("beacon_interval_secs".into(), aioc.beacon_interval_secs.into());
+    body.insert("beacon_text".into(), aioc.beacon_text.into());
+    body.insert("tail_test_interval_secs".into(), aioc.tail_test_interval_secs.into());
+    body.insert("tail_test_tx_ms".into(), aioc.tail_test_tx_ms.into());
+    body.insert("tail_listen_ms".into(), aioc.tail_listen_ms.into());
+    body.insert("radio_profile".into(), aioc.radio_profile.into());
+    body.insert("codeplug_tty".into(), aioc.codeplug_tty.into());
+    body.insert("codeplug_image_path".into(), aioc.codeplug_image_path.into());
+    body.insert("rf_host".into(), aioc.rf_host.into());
+    body.insert("rf_http_port".into(), aioc.rf_http_port.into());
+    body.insert("rf_rigctl_port".into(), aioc.rf_rigctl_port.into());
+    body.insert("rf_usrp_port".into(), aioc.rf_usrp_port.into());
+    body.insert("rf_build_profile".into(), aioc.rf_build_profile.clone().into());
+    body.insert("rf_stock_firmware_path".into(), aioc.rf_stock_firmware_path.into());
+    body.insert("rf_backup_dir".into(), aioc.rf_backup_dir.into());
+    body.insert(
+        "rf_privacy_note".into(),
+        crate::aioc::radiofoundry::privacy_note_for(&aioc.rf_build_profile).into(),
+    );
+    body.insert("usb_vid".into(), aioc.usb_vid.into());
+    body.insert("usb_pid".into(), aioc.usb_pid.into());
+    body.insert("audio_runtime".into(), "alsa-arecord-aplay".into());
+    body.insert("runtime".into(), runtime);
+    body.insert("probe".into(), probe_json);
+    body.insert(
+        "note".into(),
+        "Analog modes live. Local TETRA bridge bus + ACELP (asterisk build) inject onto active DL circuits. RadioFoundry rigctl control live. Foxhunt Morse = AIOC firmware.".into(),
+    );
+    http_json_response(stream, 200, &serde_json::Value::Object(body).to_string());
 }
 
 /// POST /api/aioc — enable AIOC + local TETRA bridge checkboxes; persists to TOML.
