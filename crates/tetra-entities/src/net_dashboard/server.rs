@@ -2810,6 +2810,13 @@ fn handle_connection(
     } else if req_line.contains("POST /api/aioc/firmware") {
         let (inner, body_str) = read_post_body(stream);
         serve_aioc_firmware_post(inner, &shared_config, &body_str);
+    } else if req_line.contains("GET /api/codeplug/formats") {
+        let mut s = stream;
+        drain_http_headers(&mut s);
+        serve_codeplug_formats_get(s);
+    } else if req_line.contains("POST /api/codeplug/convert") {
+        let (inner, body_str) = read_post_body(stream);
+        serve_codeplug_convert_post(inner, &body_str);
     } else if req_line.contains("GET /api/aioc") {
         let mut s = stream;
         drain_http_headers(&mut s);
@@ -4453,6 +4460,106 @@ fn serve_aioc_firmware_post(
         })
         .to_string(),
     );
+}
+
+/// GET /api/codeplug/formats — converter source/target/filter catalogue.
+fn serve_codeplug_formats_get(stream: TcpStream) {
+    http_json_response(stream, 200, &crate::codeplug::list_formats().to_string());
+}
+
+/// POST /api/codeplug/convert — upload (text or base64) → filter → export.
+fn serve_codeplug_convert_post(stream: TcpStream, body: &str) {
+    use crate::codeplug::{
+        BandFilter, ConvertRequest, ModeFilter, SourceFormat, TargetFormat, TargetRadio, convert,
+    };
+    use base64::Engine;
+
+    let json: serde_json::Value = match serde_json::from_str(body.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            http_response(stream, 400, &format!("Invalid JSON: {e}"));
+            return;
+        }
+    };
+    let parse_enum = |key: &str, def: &str| -> String {
+        json.get(key)
+            .and_then(|x| x.as_str())
+            .unwrap_or(def)
+            .trim()
+            .to_ascii_lowercase()
+    };
+    let source_format = match parse_enum("source_format", "auto").as_str() {
+        "chirp_csv" => SourceFormat::ChirpCsv,
+        "uv5r_img" => SourceFormat::Uv5rImg,
+        "generic_csv" => SourceFormat::GenericCsv,
+        _ => SourceFormat::Auto,
+    };
+    let target_format = match parse_enum("target_format", "chirp_csv").as_str() {
+        "uv5r_img" => TargetFormat::Uv5rImg,
+        "motorola_cps_csv" => TargetFormat::MotorolaCpsCsv,
+        "dm9100_cps_csv" => TargetFormat::Dm9100CpsCsv,
+        "universal_json" => TargetFormat::UniversalJson,
+        _ => TargetFormat::ChirpCsv,
+    };
+    let target_radio = TargetRadio::parse(&parse_enum("target_radio", "generic"));
+    let band = match parse_enum("band", "all").as_str() {
+        "vhf" => BandFilter::Vhf,
+        "uhf" => BandFilter::Uhf,
+        _ => BandFilter::All,
+    };
+    let mode = match parse_enum("mode", "all").as_str() {
+        "analog_only" => ModeFilter::AnalogOnly,
+        "digital_only" => ModeFilter::DigitalOnly,
+        _ => ModeFilter::All,
+    };
+    let max_channels = json
+        .get("max_channels")
+        .and_then(|x| x.as_u64())
+        .map(|n| n as u16);
+    let uv5r_base = json
+        .get("uv5r_base_image_path")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let filename = json
+        .get("filename")
+        .and_then(|x| x.as_str())
+        .unwrap_or("upload.csv")
+        .to_string();
+
+    let data = if let Some(b64) = json.get("content_base64").and_then(|x| x.as_str()) {
+        match base64::engine::general_purpose::STANDARD.decode(b64.trim()) {
+            Ok(b) => b,
+            Err(e) => {
+                http_response(stream, 400, &format!("Bad content_base64: {e}"));
+                return;
+            }
+        }
+    } else if let Some(text) = json.get("content_text").and_then(|x| x.as_str()) {
+        text.as_bytes().to_vec()
+    } else {
+        http_response(stream, 400, "Need content_text or content_base64");
+        return;
+    };
+
+    if data.len() > 8 * 1024 * 1024 {
+        http_response(stream, 413, "Upload too large (max 8 MiB)");
+        return;
+    }
+
+    let req = ConvertRequest {
+        source_format,
+        target_format,
+        target_radio,
+        band,
+        mode,
+        max_channels,
+        uv5r_base_image_path: uv5r_base,
+    };
+    match convert(&req, &data, &filename) {
+        Ok(r) => http_json_response(stream, 200, &serde_json::to_string(&r).unwrap_or_else(|_| "{}".into())),
+        Err(e) => http_response(stream, 400, &e),
+    }
 }
 
 /// GET /api/pmr-repeater — dashboard switch + resolved PMR446 frequencies.

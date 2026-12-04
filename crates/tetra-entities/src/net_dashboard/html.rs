@@ -2299,6 +2299,10 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
       <span class="nav-icon" data-icon="rf"></span>
       <span class="nav-label" data-i18n="aioc">AIOC Walkie</span>
     </div>
+    <div class="nav-item" onclick="showPage('codeplug',this)" id="nav-codeplug">
+      <span class="nav-icon" data-icon="rf"></span>
+      <span class="nav-label" data-i18n="codeplug">Codeplug Convert</span>
+    </div>
     <div class="nav-item" onclick="showPage('dapnet',this)" id="nav-dapnet">
       <span class="nav-icon" data-icon="dapnet"></span>
       <span class="nav-label" data-i18n="dapnet">DAPNET</span>
@@ -3497,6 +3501,80 @@ tbody tr:hover td{background:color-mix(in srgb,var(--bg3) 70%, transparent);}
       </div>
     </div>
 
+    <!-- ── Codeplug converter ── -->
+    <div class="page" id="page-codeplug">
+      <div class="section-label" data-i18n="integrations">Integrations</div>
+      <div class="hero">
+        <span class="hero-dot is-idle" id="cpconv-hero-dot"></span>
+        <div class="hero-main">
+          <div class="hero-title" data-i18n="codeplug_title">Codeplug Convert</div>
+          <div class="hero-sub" id="cpconv-hero-sub">CSV / UV-5R → filter → target</div>
+        </div>
+        <div class="hero-metrics">
+          <span class="pill pill-idle" id="cpconv-hero-pill">—</span>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title" data-i18n="codeplug_title">Codeplug Convert</div>
+          <div class="card-actions">
+            <button class="btn btn-sm btn-primary" onclick="runCodeplugConvert()"><span data-i18n="codeplug_run">Convert</span></button>
+          </div>
+        </div>
+        <div class="card-body">
+          <p class="sds-empty" style="margin:0 0 12px" data-i18n="codeplug_help">Upload a CHIRP CSV or UV-5R image, pick the target radio so ceilings apply (e.g. 1000 contacts max), filter band/mode, then export. Never packs past the radio limit. Native Motorola/Hongkaide binaries are not written — import the CSV in the vendor CPS.</p>
+          <label class="h-flabel" data-i18n="codeplug_file">Source file</label>
+          <input type="file" id="cpconv-file" class="form-input" accept=".csv,.img,.bin,.json,text/csv">
+          <label class="h-flabel" data-i18n="codeplug_src">Source format</label>
+          <select id="cpconv-src" class="form-input">
+            <option value="auto">auto</option>
+            <option value="chirp_csv">CHIRP CSV</option>
+            <option value="uv5r_img">UV-5R image</option>
+            <option value="generic_csv">generic CSV</option>
+          </select>
+          <label class="h-flabel" data-i18n="codeplug_tgt">Target format</label>
+          <select id="cpconv-tgt" class="form-input">
+            <option value="chirp_csv">CHIRP CSV</option>
+            <option value="uv5r_img">UV-5R image (analog)</option>
+            <option value="motorola_cps_csv">Motorola CPS CSV (VHF/UHF)</option>
+            <option value="dm9100_cps_csv">Hongkaide DM9100 CPS CSV</option>
+            <option value="universal_json">Universal JSON</option>
+          </select>
+          <label class="h-flabel" data-i18n="codeplug_radio">Target radio (limits)</label>
+          <select id="cpconv-radio" class="form-input" onchange="onCpConvRadioChange()">
+            <option value="generic">Generic (no hard caps)</option>
+            <option value="baofeng_uv5r">Baofeng UV-5R (128 ch, analog)</option>
+            <option value="retevis_rt3s">Retevis RT3S (~3k ch / 10k contacts)</option>
+            <option value="motorola_vhf">Motorola VHF (≤1000 ch, VHF)</option>
+            <option value="hongkaide_dm9100">Hongkaide DM9100 (≤1000 contacts)</option>
+          </select>
+          <p class="sds-empty" id="cpconv-limits" style="margin:4px 0 10px" data-i18n="codeplug_limits_help">Limits always win: never write more channels/contacts than the radio can hold.</p>
+          <label class="h-flabel" data-i18n="codeplug_band">Band filter</label>
+          <select id="cpconv-band" class="form-input">
+            <option value="all">all</option>
+            <option value="vhf">VHF only (136–174)</option>
+            <option value="uhf">UHF only (400–520)</option>
+          </select>
+          <label class="h-flabel" data-i18n="codeplug_mode">Mode filter</label>
+          <select id="cpconv-mode" class="form-input">
+            <option value="all">all</option>
+            <option value="analog_only">analog only (drop DMR)</option>
+            <option value="digital_only">digital only</option>
+          </select>
+          <label class="h-flabel" data-i18n="codeplug_max">Max channels (0 = no limit)</label>
+          <input type="number" id="cpconv-max" class="form-input" min="0" max="4096" value="0">
+          <p class="sds-empty" id="cpconv-status" style="margin:12px 0 0">—</p>
+          <div class="table-wrap" style="margin-top:12px">
+            <table>
+              <thead><tr><th>#</th><th data-i18n="codeplug_name">Name</th><th>RX</th><th>TX</th><th>Mode</th></tr></thead>
+              <tbody id="cpconv-preview"></tbody>
+            </table>
+          </div>
+          <div class="config-msg" id="cpconv-msg"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- ── DAPNET ── -->
     <div class="page" id="page-dapnet">
       <div class="section-label" data-i18n="integrations">Integrations</div>
@@ -4565,7 +4643,7 @@ const LANGS={
   en:{
     bts_ip:'BTS IP',offline:'OFFLINE',online:'ONLINE',
     brew_online:'ONLINE',brew_offline:'OFFLINE',
-    stations:'Radios',calls:'Calls',lastheard:'Last Heard',log:'Log',rf:'RF',health:'Health',asterisk:'SIP Client',pmr:'PMR Repeater',pmr_title:'PMR Repeater',pmr_help:'UHF FM on the SXceiver (same antenna). Default parrot on PMR446 ch2: listen, then repeat on the same channel when you unkey (loro).',pmr_rf_note:'With exclusive RF: enable → TETRA off, loro NBFM on the channel (key, unkey, hangtime, repeat). Disable → TETRA back.',pmr_enable:'Enable PMR repeater',pmr_mode:'Mode',pmr_tx_ch:'TX / talk channel (PMR446)',pmr_rx_ch:'RX / listen channel (PMR446)',pmr_tx_hz:'TX Hz override (0 = channel)',pmr_rx_hz:'RX Hz override (0 = channel)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'Exclusive RF (pause TETRA when active)',pmr_resolved:'Resolved',pmr_saved:'✓ Saved',pmr_tetra_paused:'paused (loro on)',pmr_tetra_active:'active',aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC dual path: Baofeng UV-5R (PTT/listen + TETRA bridge + CHIRP) or RT3S (AIOC modes + optional RadioFoundry). Parallel with TETRA by default.',aioc_enable:'Enable AIOC',aioc_parallel:'Parallel with TETRA (USB separate)',aioc_mode:'Mode',aioc_modes_legend:'Modes: listen = monitor only · parrot = store-and-forward loro · beacon = Morse ID on a timer · tail_test = TX burst then listen for repeater hang · bridge = loro + local TETRA link · crossband = RX AIOC → TX AIOC (needs 2 cables).',aioc_mode_parrot:'Parrot / loro: records while the channel is busy (COS), waits hangtime after unkey, then retransmits what it heard.',aioc_mode_listen:'Listen: monitors COS and audio level only — no TX.',aioc_mode_beacon:'Beacon: keys the HT on a timer and sends Morse ID (beacon text).',aioc_mode_tail_test:'Tail test: short TX burst, then listens for repeater hang/cola audio.',aioc_mode_bridge:'Bridge: same as parrot on analog, plus local TETRA↔AIOC flags (this cell only).',aioc_mode_crossband:'Crossband: intended RX-AIOC COS → TX-AIOC PTT; with one cable it behaves like parrot.',aioc_ptt:'PTT method',aioc_ptt_help:'How the Pi keys the HT: HID GPIO (CM108, preferred) or classic USB-serial DTR/RTS.',aioc_cos:'COS source',aioc_cos_help:'What counts as “channel busy”: hardware COS pin (G1LRO SPK COS), audio VOX, or none.',aioc_alsa:'ALSA device (empty = auto)',aioc_alsa_help:'Leave empty to auto-pick a card named AIOC. Override if you remapped the USB sound device.',aioc_hang:'Hangtime ms (parrot)',aioc_hang_help:'Silence after the sender unkeys before the loro starts TX (avoids cutting the last syllable).',aioc_beacon_section:'Beacon',aioc_beacon_help:'Periodic Morse ID over PTT when mode = beacon (or set interval > 0 and use beacon mode).',aioc_beacon_iv:'Beacon interval secs (0 = off)',aioc_beacon_text:'Beacon text',aioc_tail_section:'Repeater tail / cola test',aioc_tail_help:'Probes a real repeater hang: short TX burst, then listen for leftover carrier/audio (mode = tail_test).',aioc_tail_iv:'Tail test interval secs (0 = off)',aioc_tail_tx:'TX burst ms',aioc_tail_listen:'Listen ms after TX',aioc_bridge_section:'Local TETRA ↔ analog bridge',aioc_bridge_intro:'Optional cross-link on this cell only (no Brew / no internet). Use mode = bridge and set a local GSSI.',aioc_bridge:'Bridge TETRA ↔ AIOC (local only)',aioc_bridge_a2t:'Analog / VHF RX → TETRA',aioc_bridge_t2a:'TETRA RX → analog TX',aioc_bridge_issi:'Bridge ISSI (virtual)',aioc_bridge_issi_help:'Virtual talker ID that owns the bridge on the TETRA cell.',aioc_bridge_gssi:'Local GSSI (group)',aioc_bridge_gssi_help:'Local group to bridge onto (required when the bridge master is on).',aioc_bridge_note:'Local only — never Brew/internet. Analog path is live; TETRA ACELP inject is the next hook. Foxhunt Morse on USB power alone = AIOC firmware (aioc-util).',aioc_profile_section:'Radio path',aioc_profile_help:'Baofeng UV-5R: AIOC PTT/listen + local TETRA bridge + CHIRP codeplug (write reboots). RT3S stock: AIOC audio as today. RT3S + RadioFoundry: remote VFO/A-B/zones.',aioc_profile:'Radio profile',aioc_codeplug_section:'UV-5R codeplug (CHIRP)',aioc_codeplug_help:'No live A/B on UV-5R. Read the walkie image, pick or add a channel (repeater etc.), write it back — radio reboots briefly offline.',aioc_codeplug_tty:'Clone tty (empty = first ttyACM)',aioc_codeplug_path:'Image path',aioc_codeplug_read:'Read from radio',aioc_codeplug_list:'Refresh channels',aioc_codeplug_write:'Write + reboot',aioc_codeplug_select:'Select channel',aioc_codeplug_index:'Slot (0–127)',aioc_codeplug_rx:'RX Hz',aioc_codeplug_tx:'TX Hz (0 = same)',aioc_codeplug_set:'Save channel in image',aioc_codeplug_copy:'Copy selected → slot',aioc_rf_section:'RadioFoundry (RT3S)',aioc_rf_help:'Flash RadioFoundry on the RT3S for remote VFO, A/B, zones via USB/IP. Keep AIOC for speaker-mic audio if you still want PTT/listen/bridge.',aioc_rf_host:'RF host (IP or mDNS)',aioc_rf_http:'HTTP port',aioc_rf_rigctl:'rigctl port',aioc_rf_usrp:'USRP UDP port',aioc_rf_build:'RF build profile',aioc_rf_probe:'Probe RadioFoundry',aioc_rf_privacy_amateur:'Amateur RF build: Basic Privacy and AES-256 are left out. Use Full/Commercial for DMR privacy/AES (and stay legal on the band).',aioc_fw_section:'Firmware wizard (RT3S)',aioc_fw_help:'Detect DFU, keep stock .bin + backup, then Install RadioFoundry or Restore stock. DFU = PTT+SK1 at power-on on the radio USB cable — AIOC cannot put the HT in DFU.',aioc_fw_stock:'Stock firmware .bin path',aioc_fw_backup:'Backup directory',aioc_fw_probe:'Probe DFU / tools',aioc_fw_backup_btn:'Backup',aioc_fw_install:'Install RadioFoundry',aioc_fw_restore:'Restore stock',aioc_saved:'✓ Saved',dapnet:'DAPNET',echolink:'EchoLink',echolink_title:'EchoLink',meshcom:'MeshCom',meshcom_title:'MeshCom',geoalarm:'GeoAlarm',geoalarm_title:'GeoAlarm',config:'Config',
+    stations:'Radios',calls:'Calls',lastheard:'Last Heard',log:'Log',rf:'RF',health:'Health',asterisk:'SIP Client',pmr:'PMR Repeater',pmr_title:'PMR Repeater',pmr_help:'UHF FM on the SXceiver (same antenna). Default parrot on PMR446 ch2: listen, then repeat on the same channel when you unkey (loro).',pmr_rf_note:'With exclusive RF: enable → TETRA off, loro NBFM on the channel (key, unkey, hangtime, repeat). Disable → TETRA back.',pmr_enable:'Enable PMR repeater',pmr_mode:'Mode',pmr_tx_ch:'TX / talk channel (PMR446)',pmr_rx_ch:'RX / listen channel (PMR446)',pmr_tx_hz:'TX Hz override (0 = channel)',pmr_rx_hz:'RX Hz override (0 = channel)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'Exclusive RF (pause TETRA when active)',pmr_resolved:'Resolved',pmr_saved:'✓ Saved',pmr_tetra_paused:'paused (loro on)',pmr_tetra_active:'active',codeplug:'Codeplug Convert',codeplug_title:'Codeplug Convert',codeplug_help:'Upload a CHIRP CSV or UV-5R image, filter by band (e.g. VHF only) and mode (drop digital for Baofeng), then export CHIRP / UV-5R / Motorola CPS CSV / DM9100 CPS CSV. Native Motorola/Hongkaide binaries are not written — import the CSV in the vendor CPS.',codeplug_file:'Source file',codeplug_src:'Source format',codeplug_tgt:'Target format',codeplug_band:'Band filter',codeplug_mode:'Mode filter',codeplug_max:'Max channels (0 = no limit)',codeplug_radio:'Target radio (limits)',codeplug_limits_help:'Limits always win: never write more channels/contacts than the radio can hold.',codeplug_run:'Convert',codeplug_name:'Name',aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'USB AIOC dual path: Baofeng UV-5R (PTT/listen + TETRA bridge + CHIRP) or RT3S (AIOC modes + optional RadioFoundry). Parallel with TETRA by default.',aioc_enable:'Enable AIOC',aioc_parallel:'Parallel with TETRA (USB separate)',aioc_mode:'Mode',aioc_modes_legend:'Modes: listen = monitor only · parrot = store-and-forward loro · beacon = Morse ID on a timer · tail_test = TX burst then listen for repeater hang · bridge = loro + local TETRA link · crossband = RX AIOC → TX AIOC (needs 2 cables).',aioc_mode_parrot:'Parrot / loro: records while the channel is busy (COS), waits hangtime after unkey, then retransmits what it heard.',aioc_mode_listen:'Listen: monitors COS and audio level only — no TX.',aioc_mode_beacon:'Beacon: keys the HT on a timer and sends Morse ID (beacon text).',aioc_mode_tail_test:'Tail test: short TX burst, then listens for repeater hang/cola audio.',aioc_mode_bridge:'Bridge: same as parrot on analog, plus local TETRA↔AIOC flags (this cell only).',aioc_mode_crossband:'Crossband: intended RX-AIOC COS → TX-AIOC PTT; with one cable it behaves like parrot.',aioc_ptt:'PTT method',aioc_ptt_help:'How the Pi keys the HT: HID GPIO (CM108, preferred) or classic USB-serial DTR/RTS.',aioc_cos:'COS source',aioc_cos_help:'What counts as “channel busy”: hardware COS pin (G1LRO SPK COS), audio VOX, or none.',aioc_alsa:'ALSA device (empty = auto)',aioc_alsa_help:'Leave empty to auto-pick a card named AIOC. Override if you remapped the USB sound device.',aioc_hang:'Hangtime ms (parrot)',aioc_hang_help:'Silence after the sender unkeys before the loro starts TX (avoids cutting the last syllable).',aioc_beacon_section:'Beacon',aioc_beacon_help:'Periodic Morse ID over PTT when mode = beacon (or set interval > 0 and use beacon mode).',aioc_beacon_iv:'Beacon interval secs (0 = off)',aioc_beacon_text:'Beacon text',aioc_tail_section:'Repeater tail / cola test',aioc_tail_help:'Probes a real repeater hang: short TX burst, then listen for leftover carrier/audio (mode = tail_test).',aioc_tail_iv:'Tail test interval secs (0 = off)',aioc_tail_tx:'TX burst ms',aioc_tail_listen:'Listen ms after TX',aioc_bridge_section:'Local TETRA ↔ analog bridge',aioc_bridge_intro:'Optional cross-link on this cell only (no Brew / no internet). Use mode = bridge and set a local GSSI.',aioc_bridge:'Bridge TETRA ↔ AIOC (local only)',aioc_bridge_a2t:'Analog / VHF RX → TETRA',aioc_bridge_t2a:'TETRA RX → analog TX',aioc_bridge_issi:'Bridge ISSI (virtual)',aioc_bridge_issi_help:'Virtual talker ID that owns the bridge on the TETRA cell.',aioc_bridge_gssi:'Local GSSI (group)',aioc_bridge_gssi_help:'Local group to bridge onto (required when the bridge master is on).',aioc_bridge_note:'Local only — never Brew/internet. Analog path is live; TETRA ACELP inject is the next hook. Foxhunt Morse on USB power alone = AIOC firmware (aioc-util).',aioc_profile_section:'Radio path',aioc_profile_help:'Baofeng UV-5R: AIOC PTT/listen + local TETRA bridge + CHIRP codeplug (write reboots). RT3S stock: AIOC audio as today. RT3S + RadioFoundry: remote VFO/A-B/zones.',aioc_profile:'Radio profile',aioc_codeplug_section:'UV-5R codeplug (CHIRP)',aioc_codeplug_help:'No live A/B on UV-5R. Read the walkie image, pick or add a channel (repeater etc.), write it back — radio reboots briefly offline.',aioc_codeplug_tty:'Clone tty (empty = first ttyACM)',aioc_codeplug_path:'Image path',aioc_codeplug_read:'Read from radio',aioc_codeplug_list:'Refresh channels',aioc_codeplug_write:'Write + reboot',aioc_codeplug_select:'Select channel',aioc_codeplug_index:'Slot (0–127)',aioc_codeplug_rx:'RX Hz',aioc_codeplug_tx:'TX Hz (0 = same)',aioc_codeplug_set:'Save channel in image',aioc_codeplug_copy:'Copy selected → slot',aioc_rf_section:'RadioFoundry (RT3S)',aioc_rf_help:'Flash RadioFoundry on the RT3S for remote VFO, A/B, zones via USB/IP. Keep AIOC for speaker-mic audio if you still want PTT/listen/bridge.',aioc_rf_host:'RF host (IP or mDNS)',aioc_rf_http:'HTTP port',aioc_rf_rigctl:'rigctl port',aioc_rf_usrp:'USRP UDP port',aioc_rf_build:'RF build profile',aioc_rf_probe:'Probe RadioFoundry',aioc_rf_privacy_amateur:'Amateur RF build: Basic Privacy and AES-256 are left out. Use Full/Commercial for DMR privacy/AES (and stay legal on the band).',aioc_fw_section:'Firmware wizard (RT3S)',aioc_fw_help:'Detect DFU, keep stock .bin + backup, then Install RadioFoundry or Restore stock. DFU = PTT+SK1 at power-on on the radio USB cable — AIOC cannot put the HT in DFU.',aioc_fw_stock:'Stock firmware .bin path',aioc_fw_backup:'Backup directory',aioc_fw_probe:'Probe DFU / tools',aioc_fw_backup_btn:'Backup',aioc_fw_install:'Install RadioFoundry',aioc_fw_restore:'Restore stock',aioc_saved:'✓ Saved',dapnet:'DAPNET',echolink:'EchoLink',echolink_title:'EchoLink',meshcom:'MeshCom',meshcom_title:'MeshCom',geoalarm:'GeoAlarm',geoalarm_title:'GeoAlarm',config:'Config',
     sdslog:'SDS Log',th_dir:'Dir',th_from:'From',th_to:'To',th_message:'Message',no_sds:'No SDS messages yet',sds_refresh:'Refresh',
     rf_freq:'Center freq',rf_rate:'Sample rate',rf_rms:'RMS',rf_peak:'Peak',rf_age:'Snapshot',
     rf_waiting:'waiting…',rf_live:'live',rf_stale:'stale',
@@ -4909,7 +4987,7 @@ const LANGS={
     whitelist_help:'Cuando la lista está vacía, cualquier radio puede registrarse (red abierta). Con entradas, solo se aceptan los ISSI listados; el resto se rechazan. Los cambios se aplican al instante y persisten tras reiniciar.',
     asterisk:'Cliente SIP',asterisk_title:'Cliente SIP (PBX)',ast_install:'Instalar',ast_install_title:'Instalar cliente SIP',
     pmr:'Repetidor PMR',pmr_title:'Repetidor PMR',pmr_help:'FM UHF en el SXceiver (misma antena). Por defecto loro en PMR446 ch2: escucha y, al soltar PTT, repite en el mismo canal.',pmr_rf_note:'Con RF exclusivo: activar → TETRA off, loro NBFM en el canal (PTT, soltar, hangtime, repite). Desactivar → vuelve TETRA.',pmr_enable:'Activar repetidor PMR',pmr_mode:'Modo',pmr_tx_ch:'Canal TX / hablar (PMR446)',pmr_rx_ch:'Canal RX / escuchar (PMR446)',pmr_tx_hz:'TX Hz (0 = canal)',pmr_rx_hz:'RX Hz (0 = canal)',pmr_ctcss:'CTCSS Hz (0 = off)',pmr_hang:'Hangtime ms',pmr_exclusive:'RF exclusivo (pausar TETRA al activar)',pmr_resolved:'Resuelto',pmr_saved:'✓ Guardado',pmr_tetra_paused:'pausado (loro on)',pmr_tetra_active:'activo',
-    aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'Camino dual AIOC: Baofeng UV-5R (PTT/escucha + puente TETRA + CHIRP) o RT3S (modos AIOC + RadioFoundry opcional). Paralelo con TETRA por defecto.',aioc_enable:'Activar AIOC',aioc_parallel:'Paralelo con TETRA (USB aparte)',aioc_mode:'Modo',aioc_modes_legend:'Modos: listen = solo monitor · parrot = loro (graba y retransmite) · beacon = ID Morse a intervalos · tail_test = ráfaga TX y escucha cola · bridge = loro + enlace TETRA local · crossband = RX AIOC → TX AIOC (hacen falta 2 cables).',aioc_mode_parrot:'Loro / parrot: graba mientras el canal está ocupado (COS), espera hangtime al soltar PTT y retransmite lo oído.',aioc_mode_listen:'Listen: solo monitoriza COS y nivel de audio — no transmite.',aioc_mode_beacon:'Beacon: clavea el HT a intervalos y envía ID Morse (texto baliza).',aioc_mode_tail_test:'Tail test: ráfaga TX corta y luego escucha la cola/hang del repetidor.',aioc_mode_bridge:'Bridge: igual que el loro en analógico, más flags de puente TETRA↔AIOC (solo esta celda).',aioc_mode_crossband:'Crossband: pensado COS de AIOC RX → PTT de AIOC TX; con un solo cable actúa como loro.',aioc_ptt:'Método PTT',aioc_ptt_help:'Cómo la Pi clavea el walkie: GPIO HID (CM108, preferido) o serie USB clásica DTR/RTS.',aioc_cos:'Fuente COS',aioc_cos_help:'Qué cuenta como “canal ocupado”: pin COS hardware (SPK COS G1LRO), VOX por audio, o ninguno.',aioc_alsa:'Dispositivo ALSA (vacío = auto)',aioc_alsa_help:'Vacío = elige automáticamente una tarjeta llamada AIOC. Cámbialo si remapaste el USB audio.',aioc_hang:'Hangtime ms (loro)',aioc_hang_help:'Silencio tras soltar PTT antes de que el loro empiece a transmitir (no corta la última sílaba).',aioc_beacon_section:'Baliza',aioc_beacon_help:'ID Morse periódico por PTT cuando el modo es beacon (pon intervalo &gt; 0).',aioc_beacon_iv:'Intervalo baliza s (0 = off)',aioc_beacon_text:'Texto baliza',aioc_tail_section:'Test cola de repetidor',aioc_tail_help:'Prueba la cola de un repetidor real: ráfaga TX corta y escucha portadora/audio residual (modo tail_test).',aioc_tail_iv:'Intervalo test cola s (0 = off)',aioc_tail_tx:'Ráfaga TX ms',aioc_tail_listen:'Escucha ms tras TX',aioc_bridge_section:'Puente local TETRA ↔ analógico',aioc_bridge_intro:'Enlace opcional solo en esta celda (sin Brew / sin internet). Usa modo bridge y un GSSI local.',aioc_bridge:'Puente TETRA ↔ AIOC (solo local)',aioc_bridge_a2t:'RX analógico / VHF → TETRA',aioc_bridge_t2a:'RX TETRA → TX analógico',aioc_bridge_issi:'ISSI del puente (virtual)',aioc_bridge_issi_help:'ISSI virtual que “habla” por el puente en la celda TETRA.',aioc_bridge_gssi:'GSSI local (grupo)',aioc_bridge_gssi_help:'Grupo local al que puenteas (obligatorio si el puente master está activo).',aioc_bridge_note:'Solo local — nunca Brew/internet. Camino analógico en vivo; inyección ACELP TETRA es el siguiente hook. Foxhunt Morse solo USB = firmware AIOC (aioc-util).',aioc_profile_section:'Camino de radio',aioc_profile_help:'Baofeng UV-5R: AIOC PTT/escucha + puente TETRA local + codeplug CHIRP (escribir reinicia). RT3S stock: audio AIOC como ahora. RT3S + RadioFoundry: VFO/A-B/zonas remotos.',aioc_profile:'Perfil de radio',aioc_codeplug_section:'Codeplug UV-5R (CHIRP)',aioc_codeplug_help:'El UV-5R no tiene CAT/A-B en vivo. Lee la imagen del walkie, elige o añade un canal (repetidor, etc.), escribe — la radio reinicia unos segundos offline.',aioc_codeplug_tty:'tty de clonado (vacío = primer ttyACM)',aioc_codeplug_path:'Ruta de imagen',aioc_codeplug_read:'Leer del walkie',aioc_codeplug_list:'Actualizar canales',aioc_codeplug_write:'Escribir + reiniciar',aioc_codeplug_select:'Seleccionar canal',aioc_codeplug_index:'Slot (0–127)',aioc_codeplug_rx:'RX Hz',aioc_codeplug_tx:'TX Hz (0 = igual)',aioc_codeplug_set:'Guardar canal en imagen',aioc_codeplug_copy:'Copiar seleccionado → slot',aioc_rf_section:'RadioFoundry (RT3S)',aioc_rf_help:'Flashea RadioFoundry en el RT3S para VFO, A/B y zonas por USB/IP. Mantén AIOC para audio speaker-mic si quieres PTT/escucha/puente.',aioc_rf_host:'Host RF (IP o mDNS)',aioc_rf_http:'Puerto HTTP',aioc_rf_rigctl:'Puerto rigctl',aioc_rf_usrp:'Puerto USRP UDP',aioc_rf_build:'Perfil de build RF',aioc_rf_probe:'Sondear RadioFoundry',aioc_rf_privacy_amateur:'Build Amateur: sin Basic Privacy ni AES-256. Usa Full/Commercial si necesitas privacidad/AES DMR (y cumple la normativa de la banda).',aioc_fw_section:'Asistente de firmware (RT3S)',aioc_fw_help:'Detecta DFU, guarda .bin stock + backup, luego Instalar RadioFoundry o Restaurar stock. DFU = PTT+SK1 al encender con el USB de la radio — el AIOC no mete el HT en DFU.',aioc_fw_stock:'Ruta firmware stock .bin',aioc_fw_backup:'Directorio de backups',aioc_fw_probe:'Sondear DFU / herramientas',aioc_fw_backup_btn:'Copia de seguridad',aioc_fw_install:'Instalar RadioFoundry',aioc_fw_restore:'Restaurar stock',aioc_saved:'✓ Guardado',
+    codeplug:'Conversor codeplug',codeplug_title:'Conversor codeplug',codeplug_help:'Sube un CSV CHIRP o imagen UV-5R, filtra por banda (p. ej. solo VHF) y modo (quitar digitales para Baofeng), y exporta CHIRP / UV-5R / CSV CPS Motorola / CSV DM9100. No se generan binarios nativos Motorola/Hongkaide — importa el CSV en el CPS del fabricante.',codeplug_file:'Archivo origen',codeplug_src:'Formato origen',codeplug_tgt:'Formato destino',codeplug_band:'Filtro de banda',codeplug_mode:'Filtro de modo',codeplug_max:'Máx. canales (0 = sin límite)',codeplug_radio:'Radio destino (límites)',codeplug_limits_help:'Los límites mandan: nunca escribas más canales/contactos de los que aguanta el equipo.',codeplug_run:'Convertir',codeplug_name:'Nombre',aioc:'AIOC Walkie',aioc_title:'AIOC Walkie',aioc_help:'Camino dual AIOC: Baofeng UV-5R (PTT/escucha + puente TETRA + CHIRP) o RT3S (modos AIOC + RadioFoundry opcional). Paralelo con TETRA por defecto.',aioc_enable:'Activar AIOC',aioc_parallel:'Paralelo con TETRA (USB aparte)',aioc_mode:'Modo',aioc_modes_legend:'Modos: listen = solo monitor · parrot = loro (graba y retransmite) · beacon = ID Morse a intervalos · tail_test = ráfaga TX y escucha cola · bridge = loro + enlace TETRA local · crossband = RX AIOC → TX AIOC (hacen falta 2 cables).',aioc_mode_parrot:'Loro / parrot: graba mientras el canal está ocupado (COS), espera hangtime al soltar PTT y retransmite lo oído.',aioc_mode_listen:'Listen: solo monitoriza COS y nivel de audio — no transmite.',aioc_mode_beacon:'Beacon: clavea el HT a intervalos y envía ID Morse (texto baliza).',aioc_mode_tail_test:'Tail test: ráfaga TX corta y luego escucha la cola/hang del repetidor.',aioc_mode_bridge:'Bridge: igual que el loro en analógico, más flags de puente TETRA↔AIOC (solo esta celda).',aioc_mode_crossband:'Crossband: pensado COS de AIOC RX → PTT de AIOC TX; con un solo cable actúa como loro.',aioc_ptt:'Método PTT',aioc_ptt_help:'Cómo la Pi clavea el walkie: GPIO HID (CM108, preferido) o serie USB clásica DTR/RTS.',aioc_cos:'Fuente COS',aioc_cos_help:'Qué cuenta como “canal ocupado”: pin COS hardware (SPK COS G1LRO), VOX por audio, o ninguno.',aioc_alsa:'Dispositivo ALSA (vacío = auto)',aioc_alsa_help:'Vacío = elige automáticamente una tarjeta llamada AIOC. Cámbialo si remapaste el USB audio.',aioc_hang:'Hangtime ms (loro)',aioc_hang_help:'Silencio tras soltar PTT antes de que el loro empiece a transmitir (no corta la última sílaba).',aioc_beacon_section:'Baliza',aioc_beacon_help:'ID Morse periódico por PTT cuando el modo es beacon (pon intervalo &gt; 0).',aioc_beacon_iv:'Intervalo baliza s (0 = off)',aioc_beacon_text:'Texto baliza',aioc_tail_section:'Test cola de repetidor',aioc_tail_help:'Prueba la cola de un repetidor real: ráfaga TX corta y escucha portadora/audio residual (modo tail_test).',aioc_tail_iv:'Intervalo test cola s (0 = off)',aioc_tail_tx:'Ráfaga TX ms',aioc_tail_listen:'Escucha ms tras TX',aioc_bridge_section:'Puente local TETRA ↔ analógico',aioc_bridge_intro:'Enlace opcional solo en esta celda (sin Brew / sin internet). Usa modo bridge y un GSSI local.',aioc_bridge:'Puente TETRA ↔ AIOC (solo local)',aioc_bridge_a2t:'RX analógico / VHF → TETRA',aioc_bridge_t2a:'RX TETRA → TX analógico',aioc_bridge_issi:'ISSI del puente (virtual)',aioc_bridge_issi_help:'ISSI virtual que “habla” por el puente en la celda TETRA.',aioc_bridge_gssi:'GSSI local (grupo)',aioc_bridge_gssi_help:'Grupo local al que puenteas (obligatorio si el puente master está activo).',aioc_bridge_note:'Solo local — nunca Brew/internet. Camino analógico en vivo; inyección ACELP TETRA es el siguiente hook. Foxhunt Morse solo USB = firmware AIOC (aioc-util).',aioc_profile_section:'Camino de radio',aioc_profile_help:'Baofeng UV-5R: AIOC PTT/escucha + puente TETRA local + codeplug CHIRP (escribir reinicia). RT3S stock: audio AIOC como ahora. RT3S + RadioFoundry: VFO/A-B/zonas remotos.',aioc_profile:'Perfil de radio',aioc_codeplug_section:'Codeplug UV-5R (CHIRP)',aioc_codeplug_help:'El UV-5R no tiene CAT/A-B en vivo. Lee la imagen del walkie, elige o añade un canal (repetidor, etc.), escribe — la radio reinicia unos segundos offline.',aioc_codeplug_tty:'tty de clonado (vacío = primer ttyACM)',aioc_codeplug_path:'Ruta de imagen',aioc_codeplug_read:'Leer del walkie',aioc_codeplug_list:'Actualizar canales',aioc_codeplug_write:'Escribir + reiniciar',aioc_codeplug_select:'Seleccionar canal',aioc_codeplug_index:'Slot (0–127)',aioc_codeplug_rx:'RX Hz',aioc_codeplug_tx:'TX Hz (0 = igual)',aioc_codeplug_set:'Guardar canal en imagen',aioc_codeplug_copy:'Copiar seleccionado → slot',aioc_rf_section:'RadioFoundry (RT3S)',aioc_rf_help:'Flashea RadioFoundry en el RT3S para VFO, A/B y zonas por USB/IP. Mantén AIOC para audio speaker-mic si quieres PTT/escucha/puente.',aioc_rf_host:'Host RF (IP o mDNS)',aioc_rf_http:'Puerto HTTP',aioc_rf_rigctl:'Puerto rigctl',aioc_rf_usrp:'Puerto USRP UDP',aioc_rf_build:'Perfil de build RF',aioc_rf_probe:'Sondear RadioFoundry',aioc_rf_privacy_amateur:'Build Amateur: sin Basic Privacy ni AES-256. Usa Full/Commercial si necesitas privacidad/AES DMR (y cumple la normativa de la banda).',aioc_fw_section:'Asistente de firmware (RT3S)',aioc_fw_help:'Detecta DFU, guarda .bin stock + backup, luego Instalar RadioFoundry o Restaurar stock. DFU = PTT+SK1 al encender con el USB de la radio — el AIOC no mete el HT en DFU.',aioc_fw_stock:'Ruta firmware stock .bin',aioc_fw_backup:'Directorio de backups',aioc_fw_probe:'Sondear DFU / herramientas',aioc_fw_backup_btn:'Copia de seguridad',aioc_fw_install:'Instalar RadioFoundry',aioc_fw_restore:'Restaurar stock',aioc_saved:'✓ Guardado',
     ast_account:'Cuenta SIP (estilo Zoiper)',ast_enable:'Activar cliente SIP (registrarse como extensión PBX)',
     ast_install_confirm:'¿Instalar el cliente SIP ahora?\n\nCompila tetra-codec y reconstruye FlowStation con soporte SIP (15–40 min en una Pi 3B+). La estación se reinicia al terminar. Las llamadas de grupo, Brew y SDS se conservan.',
     ast_saved_restart:'✓ Guardado — reiniciando para aplicar',ast_need_install:'Guardado. Pulsa Instalar para compilar el puente SIP.',
@@ -5207,6 +5285,7 @@ function showPage(name,el){
   if(name==='asterisk'){loadAsteriskStatus();loadSnomNotify();}
   if(name==='pmr'){loadPmr();}
   if(name==='aioc'){loadAioc();}
+  if(name==='codeplug'){setCpConvMsg('',true);}
   if(name==='dapnet'){loadDapnet();loadDapnetLog();}
   if(name==='geoalarm'){loadGeoalarm();}
   if(name==='config'){loadConfig();loadWhitelist();loadWx();}
@@ -7559,6 +7638,88 @@ async function aiocFirmware(action){
     setTimeout(loadAiocFirmware,1500);
   }catch{const el=document.getElementById('aioc-fw-status');if(el)el.textContent=t('conn_error');}
 }
+
+let _cpconvLast=null;
+function setCpConvMsg(txt,ok){const el=document.getElementById('cpconv-msg');if(!el)return;el.textContent=txt||'';el.style.color=ok?'var(--accent)':'var(--danger)';}
+function fileToBase64(file){
+  return new Promise((resolve,reject)=>{
+    const r=new FileReader();
+    r.onload=()=>{const s=String(r.result||'');const i=s.indexOf(',');resolve(i>=0?s.slice(i+1):s);};
+    r.onerror=()=>reject(r.error||new Error('read failed'));
+    r.readAsDataURL(file);
+  });
+}
+function onCpConvRadioChange(){
+  const v=document.getElementById('cpconv-radio')?.value||'generic';
+  const map={
+    baofeng_uv5r:{tgt:'uv5r_img',band:'all',mode:'analog_only',hint:'UV-5R: 128 analog memories, no DMR contacts.'},
+    motorola_vhf:{tgt:'motorola_cps_csv',band:'vhf',mode:'all',hint:'Motorola VHF: ≤1000 channels, VHF only.'},
+    hongkaide_dm9100:{tgt:'dm9100_cps_csv',band:'all',mode:'all',hint:'DM9100: ≤1000 contacts — extras are warned/truncated.'},
+    retevis_rt3s:{tgt:'chirp_csv',band:'all',mode:'all',hint:'RT3S: ~3000 channels / 10000 contacts.'},
+    generic:{tgt:null,band:null,mode:null,hint:'No hard caps — still respect filters you set.'}
+  };
+  const m=map[v]||map.generic;
+  if(m.tgt){const el=document.getElementById('cpconv-tgt');if(el)el.value=m.tgt;}
+  if(m.band){const el=document.getElementById('cpconv-band');if(el)el.value=m.band;}
+  if(m.mode){const el=document.getElementById('cpconv-mode');if(el)el.value=m.mode;}
+  const h=document.getElementById('cpconv-limits');if(h)h.textContent=m.hint;
+}
+async function runCodeplugConvert(){
+  const f=document.getElementById('cpconv-file')?.files?.[0];
+  if(!f){setCpConvMsg('pick a file',false);return;}
+  try{
+    const b64=await fileToBase64(f);
+    const max=parseInt(document.getElementById('cpconv-max')?.value)||0;
+    const body={
+      filename:f.name||'upload.csv',
+      content_base64:b64,
+      source_format:document.getElementById('cpconv-src')?.value||'auto',
+      target_format:document.getElementById('cpconv-tgt')?.value||'chirp_csv',
+      target_radio:document.getElementById('cpconv-radio')?.value||'generic',
+      band:document.getElementById('cpconv-band')?.value||'all',
+      mode:document.getElementById('cpconv-mode')?.value||'all',
+      max_channels:max>0?max:null
+    };
+    const r=await fetch('/api/codeplug/convert',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const txt=await r.text();
+    let d={}; try{d=JSON.parse(txt);}catch{d={message:txt};}
+    if(!r.ok){setCpConvMsg(d.message||txt,false);return;}
+    _cpconvLast=d;
+    const st=document.getElementById('cpconv-status');
+    if(st){
+      const lim=d.limits||{};
+      const lr=d.limit_report||{};
+      st.textContent=`${d.source_count||0} → ${d.output_count||0} · ${lim.label||d.target_radio||''} (max ch ${lim.max_channels||'—'}, contacts ${lim.max_contacts||'—'}) · band−${d.dropped_band||0} mode−${d.dropped_mode||0} trunc−${lr.truncated_channels||0} · ${d.note||''}`;
+    }
+    const tb=document.getElementById('cpconv-preview');
+    if(tb){
+      tb.innerHTML='';
+      (d.preview||[]).forEach(ch=>{
+        const tr=document.createElement('tr');
+        tr.innerHTML=`<td>${ch.index}</td><td>${(ch.name||'').replace(/</g,'&lt;')}</td><td>${(ch.rx_hz/1e6).toFixed(5)}</td><td>${(ch.tx_hz/1e6).toFixed(5)}</td><td>${ch.mode||''}</td>`;
+        tb.appendChild(tr);
+      });
+    }
+    const pill=document.getElementById('cpconv-hero-pill');
+    if(pill){pill.textContent=(d.output_count||0)+' ch';pill.className='pill pill-ok';}
+    // trigger download
+    if(d.download_text){
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([d.download_text],{type:'text/plain'}));
+      a.download=d.download_name||'converted.csv';
+      a.click();
+    } else if(d.download_base64){
+      const bin=atob(d.download_base64);
+      const arr=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+      const a=document.createElement('a');
+      a.href=URL.createObjectURL(new Blob([arr],{type:'application/octet-stream'}));
+      a.download=d.download_name||'converted.img';
+      a.click();
+    }
+    setCpConvMsg(d.note||'ok',true);
+  }catch(e){setCpConvMsg(t('conn_error'),false);}
+}
+
 
 // ── Telegram alerts ─────────────────────────────────────────────────────────
 let tgChats=[];            // recipient chat IDs (numbers)
