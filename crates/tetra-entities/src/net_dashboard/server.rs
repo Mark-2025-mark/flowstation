@@ -2803,6 +2803,13 @@ fn handle_connection(
         let mut s = stream;
         drain_http_headers(&mut s);
         serve_aioc_radiofoundry_get(s, &shared_config);
+    } else if req_line.contains("POST /api/aioc/radiofoundry") {
+        let (inner, body_str) = read_post_body(stream);
+        serve_aioc_radiofoundry_post(inner, &shared_config, &body_str);
+    } else if req_line.contains("GET /api/aioc/bridge") {
+        let mut s = stream;
+        drain_http_headers(&mut s);
+        serve_aioc_bridge_get(s);
     } else if req_line.contains("GET /api/aioc/firmware") {
         let mut s = stream;
         drain_http_headers(&mut s);
@@ -4002,7 +4009,7 @@ fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluest
             "alsa_cards": probe.alsa_cards,
             "notes": probe.notes,
         },
-        "note": "Analog modes (listen/parrot/beacon/tail_test) are live. Local TETRA bridge flags arm the analog path; ACELP cell inject is the next hook. Foxhunt Morse on USB-only power is AIOC firmware (aioc-util)."
+        "note": "Analog modes live. Local TETRA bridge bus + ACELP (asterisk build) inject onto active DL circuits. RadioFoundry rigctl control live. Foxhunt Morse = AIOC firmware."
     });
     http_json_response(stream, 200, &body.to_string());
 }
@@ -4372,6 +4379,56 @@ fn serve_aioc_radiofoundry_get(
         aioc.rf_usrp_port,
         &aioc.rf_build_profile,
     );
+    http_json_response(stream, 200, &serde_json::to_string(&st).unwrap_or_else(|_| "{}".into()));
+}
+
+/// POST /api/aioc/radiofoundry — rigctl actions: get|set_freq|set_vfo|set_ptt|set_mode|raw.
+fn serve_aioc_radiofoundry_post(
+    stream: TcpStream,
+    shared_config: &Option<tetra_config::bluestation::SharedConfig>,
+    body: &str,
+) {
+    let json: serde_json::Value = match serde_json::from_str(body.trim()) {
+        Ok(v) => v,
+        Err(e) => {
+            http_response(stream, 400, &format!("Invalid JSON: {e}"));
+            return;
+        }
+    };
+    let aioc = match shared_config {
+        Some(cfg) => cfg.effective_aioc(),
+        None => {
+            http_response(stream, 503, "Config not available");
+            return;
+        }
+    };
+    let host = json
+        .get("host")
+        .and_then(|x| x.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| aioc.rf_host.clone());
+    let port = json
+        .get("rigctl_port")
+        .and_then(|x| x.as_u64())
+        .map(|n| n as u16)
+        .unwrap_or(aioc.rf_rigctl_port);
+    let action = json
+        .get("action")
+        .and_then(|x| x.as_str())
+        .unwrap_or("get");
+    let freq_hz = json.get("freq_hz").and_then(|x| x.as_u64());
+    let vfo = json.get("vfo").and_then(|x| x.as_str());
+    let mode = json.get("mode").and_then(|x| x.as_str());
+    let ptt = json.get("ptt").and_then(|x| x.as_bool());
+    let res = crate::aioc::radiofoundry::run_action(&host, port, action, freq_hz, vfo, mode, ptt);
+    let code = if res.ok { 200 } else { 400 };
+    http_json_response(stream, code, &serde_json::to_string(&res).unwrap_or_else(|_| "{}".into()));
+}
+
+/// GET /api/aioc/bridge — local TETRA↔AIOC bus stats.
+fn serve_aioc_bridge_get(stream: TcpStream) {
+    let st = crate::aioc::bridge::stats();
     http_json_response(stream, 200, &serde_json::to_string(&st).unwrap_or_else(|_| "{}".into()));
 }
 

@@ -1629,8 +1629,34 @@ impl UmacBs {
         return;
     }
 
+    /// Push AIOC-encoded UL TMD onto the first active DL traffic timeslot (local bridge).
+    fn drain_aioc_bridge_ul(&mut self) {
+        let aioc = self.config.effective_aioc();
+        if !(aioc.enabled
+            && aioc.bridge_tetra_local
+            && aioc.bridge_analog_to_tetra
+            && aioc.mode == "bridge")
+        {
+            return;
+        }
+        let Some(block) = crate::aioc::bridge::take_ul_tmd() else {
+            return;
+        };
+        let carrier = self.main_carrier();
+        for ts in 1u8..=4 {
+            if self.scheduler_for(carrier).circuit_is_active(Direction::Dl, ts) {
+                self.scheduler_for_mut(carrier).dl_schedule_tmd(ts, block);
+                return;
+            }
+        }
+        // No active group call — keep one block queued for the next grant (overwrite oldest).
+        crate::aioc::bridge::push_ul_tmd(block);
+    }
+
     fn rx_tmd_prim(&mut self, queue: &mut MessageQueue, message: SapMsg) {
         tracing::trace!("rx_tmd_prim");
+        // AIOC → TETRA: inject one encoded block onto any active DL traffic slot.
+        self.drain_aioc_bridge_ul();
 
         let src = message.src;
         match message.msg {
@@ -1643,6 +1669,15 @@ impl UmacBs {
                 // transmitting. The timer only tracks locally-owned uplink, which is armed by
                 // CallControl::FloorGranted and refreshed by TmdCircuitDataInd (real UL frames).
                 if self.scheduler_for(carrier_num).circuit_is_active(Direction::Dl, ts) {
+                    // Mirror DL to AIOC bridge (TETRA → walkie) when armed.
+                    let aioc = self.config.effective_aioc();
+                    if aioc.enabled
+                        && aioc.bridge_tetra_local
+                        && aioc.bridge_tetra_to_analog
+                        && aioc.mode == "bridge"
+                    {
+                        crate::aioc::bridge::push_dl_tmd(prim.data.clone());
+                    }
                     self.scheduler_for_mut(carrier_num).dl_schedule_tmd(ts, prim.data);
                 } else {
                     tracing::warn!(
@@ -1659,6 +1694,18 @@ impl UmacBs {
                 let carrier_num = prim.carrier_num;
                 let ts = prim.ts;
                 let data = prim.data;
+
+                // TETRA MS UL → AIOC bridge (group members talking → walkie TX).
+                {
+                    let aioc = self.config.effective_aioc();
+                    if aioc.enabled
+                        && aioc.bridge_tetra_local
+                        && aioc.bridge_tetra_to_analog
+                        && aioc.mode == "bridge"
+                    {
+                        crate::aioc::bridge::push_dl_tmd(data.clone());
+                    }
+                }
 
                 // Track last UL voice frame time for inactivity detection
                 if (1..=4).contains(&ts) {
