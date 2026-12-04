@@ -43,6 +43,37 @@ if [[ -f contrib/aioc/install-aioc-pi.sh ]]; then
   bash contrib/aioc/install-aioc-pi.sh || true
 fi
 
+echo "==> locate cargo (rustup PATH often missing under sudo)"
+# shellcheck disable=SC1090
+for candidate in \
+  "$HOME/.cargo/env" \
+  /root/.cargo/env \
+  /home/*/.cargo/env
+do
+  if [[ -f "$candidate" ]]; then
+    # shellcheck source=/dev/null
+    source "$candidate"
+    echo "sourced $candidate"
+    break
+  fi
+done
+# Also prepend common rustup bins if cargo still missing
+for bindir in \
+  "$HOME/.cargo/bin" \
+  /root/.cargo/bin \
+  /usr/local/cargo/bin
+do
+  if [[ -x "$bindir/cargo" ]]; then
+    export PATH="$bindir:$PATH"
+  fi
+done
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "cargo not found. As the user that builds FlowStation, run:  source ~/.cargo/env" >&2
+  echo "Or install rustup:  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh" >&2
+  exit 127
+fi
+echo "using $(command -v cargo) — $(cargo --version)"
+
 echo "==> cargo build --release -j${JOBS} --features ${FEATURES}"
 export CARGO_BUILD_JOBS="$JOBS"
 # Cap linker parallelism on tiny Pis
