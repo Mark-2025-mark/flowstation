@@ -273,6 +273,14 @@ pub struct AiocRuntimeOverride {
     pub tail_test_interval_secs: u32,
     pub tail_test_tx_ms: u32,
     pub tail_listen_ms: u32,
+    pub radio_profile: String,
+    pub codeplug_tty: String,
+    pub codeplug_image_path: String,
+    pub rf_host: String,
+    pub rf_http_port: u16,
+    pub rf_rigctl_port: u16,
+    pub rf_usrp_port: u16,
+    pub rf_build_profile: String,
 }
 
 impl Default for AiocRuntimeOverride {
@@ -297,6 +305,14 @@ impl Default for AiocRuntimeOverride {
             tail_test_interval_secs: base.tail_test_interval_secs,
             tail_test_tx_ms: base.tail_test_tx_ms,
             tail_listen_ms: base.tail_listen_ms,
+            radio_profile: base.radio_profile,
+            codeplug_tty: base.codeplug_tty,
+            codeplug_image_path: base.codeplug_image_path,
+            rf_host: base.rf_host,
+            rf_http_port: base.rf_http_port,
+            rf_rigctl_port: base.rf_rigctl_port,
+            rf_usrp_port: base.rf_usrp_port,
+            rf_build_profile: base.rf_build_profile,
         }
     }
 }

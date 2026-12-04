@@ -24,7 +24,15 @@ pub fn write_aioc_to_toml(config_path: &str, ov: &AiocRuntimeOverride) -> std::i
          beacon_text = \"{}\"\n\
          tail_test_interval_secs = {}\n\
          tail_test_tx_ms = {}\n\
-         tail_listen_ms = {}\n",
+         tail_listen_ms = {}\n\
+         radio_profile = \"{}\"\n\
+         codeplug_tty = \"{}\"\n\
+         codeplug_image_path = \"{}\"\n\
+         rf_host = \"{}\"\n\
+         rf_http_port = {}\n\
+         rf_rigctl_port = {}\n\
+         rf_usrp_port = {}\n\
+         rf_build_profile = \"{}\"\n",
         ov.enabled,
         ov.mode,
         ov.ptt_method,
@@ -42,7 +50,15 @@ pub fn write_aioc_to_toml(config_path: &str, ov: &AiocRuntimeOverride) -> std::i
         ov.beacon_text.replace('"', ""),
         ov.tail_test_interval_secs,
         ov.tail_test_tx_ms,
-        ov.tail_listen_ms
+        ov.tail_listen_ms,
+        ov.radio_profile.replace('"', ""),
+        ov.codeplug_tty.replace('"', ""),
+        ov.codeplug_image_path.replace('"', ""),
+        ov.rf_host.replace('"', ""),
+        ov.rf_http_port,
+        ov.rf_rigctl_port,
+        ov.rf_usrp_port,
+        ov.rf_build_profile.replace('"', "")
     );
     let new_text = replace_or_append_section(&text, "[aioc]", &section);
     std::fs::write(config_path, new_text)
@@ -93,30 +109,16 @@ mod tests {
     fn writes_aioc_section() {
         let path = std::env::temp_dir().join("fs_aioc_test_write_full.toml");
         std::fs::write(&path, "[cell]\nfoo = 1\n").unwrap();
-        let ov = AiocRuntimeOverride {
-            enabled: true,
-            mode: "parrot".into(),
-            ptt_method: "cm108".into(),
-            cos_source: "hw".into(),
-            alsa_device: String::new(),
-            parallel_with_tetra: true,
-            bridge_tetra_local: false,
-            bridge_analog_to_tetra: true,
-            bridge_tetra_to_analog: true,
-            bridge_local_only: true,
-            bridge_issi: 900_001,
-            bridge_gssi: 0,
-            hangtime_ms: 1000,
-            beacon_interval_secs: 0,
-            beacon_text: "VVV DE FLOW".into(),
-            tail_test_interval_secs: 0,
-            tail_test_tx_ms: 1500,
-            tail_listen_ms: 4000,
-        };
+        let mut ov = AiocRuntimeOverride::default();
+        ov.enabled = true;
+        ov.mode = "parrot".into();
+        ov.beacon_text = "VVV DE FLOW".into();
+        ov.radio_profile = "baofeng_uv5r".into();
         write_aioc_to_toml(path.to_str().unwrap(), &ov).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("mode = \"parrot\""));
         assert!(text.contains("beacon_text = \"VVV DE FLOW\""));
+        assert!(text.contains("radio_profile = \"baofeng_uv5r\""));
         assert!(text.contains("[cell]"));
         let _ = std::fs::remove_file(&path);
     }

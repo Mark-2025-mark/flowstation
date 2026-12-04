@@ -450,6 +450,14 @@ impl SharedConfig {
             base.tail_test_interval_secs = o.tail_test_interval_secs;
             base.tail_test_tx_ms = o.tail_test_tx_ms;
             base.tail_listen_ms = o.tail_listen_ms;
+            base.radio_profile = o.radio_profile.clone();
+            base.codeplug_tty = o.codeplug_tty.clone();
+            base.codeplug_image_path = o.codeplug_image_path.clone();
+            base.rf_host = o.rf_host.clone();
+            base.rf_http_port = o.rf_http_port;
+            base.rf_rigctl_port = o.rf_rigctl_port;
+            base.rf_usrp_port = o.rf_usrp_port;
+            base.rf_build_profile = o.rf_build_profile.clone();
             if base.bridge_tetra_local {
                 base.bridge_local_only = true;
             }

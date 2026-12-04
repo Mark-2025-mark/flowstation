@@ -911,4 +911,12 @@ voice_service = true
 # bridge_local_only = true        # forced true when bridging (no Brew/internet)
 # bridge_issi = 900001            # virtual talker ISSI on the cell
 # bridge_gssi = 0                 # required (>0) when bridge_tetra_local = true
+# radio_profile = "baofeng_uv5r"  # baofeng_uv5r | rt3s_stock | rt3s_radiofoundry
+# codeplug_tty = ""               # empty = first AIOC ttyACM
+# codeplug_image_path = "/var/lib/flowstation/uv5r-codeplug.img"
+# rf_host = ""                    # RadioFoundry IP or rfoundry-….local
+# rf_http_port = 80
+# rf_rigctl_port = 4532
+# rf_usrp_port = 34001
+# rf_build_profile = "amateur"    # amateur (no privacy/AES) | full | commercial
 

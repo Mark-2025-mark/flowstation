@@ -121,6 +121,19 @@ Dashboard page **AIOC Walkie** exposes the checkboxes:
 | Local TETRA bridge flags + analog path | Yes (ACELP cell inject = next hook) |
 | Crossband (2× AIOC) | Partial — falls back to parrot on one AIOC |
 | Foxhunt Morse on USB power alone | AIOC **firmware** (`aioc-util`), not FlowStation |
+| Dual path: Baofeng UV-5R vs RT3S | Yes — `radio_profile` |
+| UV-5R CHIRP codeplug read/select/write+reboot | Scaffold (`contrib/aioc/uv5r_clone.sh` + dashboard) |
+| RT3S + RadioFoundry remote (VFO/A-B) | Scaffold (HTTP/rigctl probe + privacy note) |
+
+### Radio profiles
+
+| `radio_profile` | Focus |
+|-----------------|--------|
+| `baofeng_uv5r` | AIOC **PTT / listen** + local TETRA bridge + CHIRP-compatible codeplug (no live A/B; write reboots) |
+| `rt3s_stock` | Full AIOC modes as today (audio-only on DMR) |
+| `rt3s_radiofoundry` | Same AIOC audio + RadioFoundry host for remote control |
+
+**RadioFoundry privacy:** Amateur builds omit Basic Privacy / AES-256. Full and Commercial can include Basic Privacy (scramble) and AES-256 voice — check local band rules; IDs/TG stay visible with AES.
 
 Rebuild FlowStation after pulling this code (`cargo build --release -j1`, keep `--features asterisk` if you already use SIP).
 
@@ -165,6 +178,14 @@ bridge_tetra_to_analog = true
 bridge_local_only = true
 bridge_issi = 900001
 bridge_gssi = 0              # set to a local group when bridging
+radio_profile = "baofeng_uv5r"  # or rt3s_stock / rt3s_radiofoundry
+codeplug_tty = ""
+codeplug_image_path = "/var/lib/flowstation/uv5r-codeplug.img"
+rf_host = ""                 # set when using rt3s_radiofoundry
+rf_http_port = 80
+rf_rigctl_port = 4532
+rf_usrp_port = 34001
+rf_build_profile = "amateur" # amateur | full | commercial
 ```
 
 ### Modes quick guide

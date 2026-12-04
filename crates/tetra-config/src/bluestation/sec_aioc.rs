@@ -47,6 +47,20 @@ pub struct CfgAioc {
     pub bridge_issi: u32,
     /// Local GSSI to bridge onto (must be a group on this cell). 0 = unset.
     pub bridge_gssi: u32,
+    /// Which HT + control path: `baofeng_uv5r` (AIOC PTT/listen + CHIRP clone),
+    /// `rt3s_stock` (AIOC audio only), `rt3s_radiofoundry` (USB/IP remote control).
+    pub radio_profile: String,
+    /// Serial device for UV-5R clone (empty = first ttyACM from AIOC probe).
+    pub codeplug_tty: String,
+    /// Cached CHIRP-compatible UV-5R image path (read/edit/write cycle).
+    pub codeplug_image_path: String,
+    /// RadioFoundry host (IP or `rfoundry-….local`). Empty = unset.
+    pub rf_host: String,
+    pub rf_http_port: u16,
+    pub rf_rigctl_port: u16,
+    pub rf_usrp_port: u16,
+    /// Expected RF image: `amateur` (no privacy/AES) | `full` | `commercial`.
+    pub rf_build_profile: String,
 }
 
 impl Default for CfgAioc {
@@ -97,6 +111,22 @@ pub struct CfgAiocDto {
     pub bridge_issi: u32,
     #[serde(default)]
     pub bridge_gssi: u32,
+    #[serde(default = "default_radio_profile")]
+    pub radio_profile: String,
+    #[serde(default)]
+    pub codeplug_tty: String,
+    #[serde(default = "default_codeplug_path")]
+    pub codeplug_image_path: String,
+    #[serde(default)]
+    pub rf_host: String,
+    #[serde(default = "default_rf_http_port")]
+    pub rf_http_port: u16,
+    #[serde(default = "default_rf_rigctl_port")]
+    pub rf_rigctl_port: u16,
+    #[serde(default = "default_rf_usrp_port")]
+    pub rf_usrp_port: u16,
+    #[serde(default = "default_rf_build")]
+    pub rf_build_profile: String,
 
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, Value>,
@@ -125,6 +155,14 @@ impl Default for CfgAiocDto {
             bridge_local_only: true,
             bridge_issi: default_bridge_issi(),
             bridge_gssi: 0,
+            radio_profile: default_radio_profile(),
+            codeplug_tty: String::new(),
+            codeplug_image_path: default_codeplug_path(),
+            rf_host: String::new(),
+            rf_http_port: default_rf_http_port(),
+            rf_rigctl_port: default_rf_rigctl_port(),
+            rf_usrp_port: default_rf_usrp_port(),
+            rf_build_profile: default_rf_build(),
             extra: Default::default(),
         }
     }
@@ -165,6 +203,24 @@ fn default_true() -> bool {
 }
 fn default_bridge_issi() -> u32 {
     900_001
+}
+fn default_radio_profile() -> String {
+    "baofeng_uv5r".to_string()
+}
+fn default_codeplug_path() -> String {
+    "/var/lib/flowstation/uv5r-codeplug.img".to_string()
+}
+fn default_rf_http_port() -> u16 {
+    80
+}
+fn default_rf_rigctl_port() -> u16 {
+    4532
+}
+fn default_rf_usrp_port() -> u16 {
+    34001
+}
+fn default_rf_build() -> String {
+    "amateur".to_string()
 }
 
 pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
@@ -221,6 +277,26 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
     } else {
         src.bridge_local_only
     };
+    let profile = src.radio_profile.trim().to_ascii_lowercase();
+    match profile.as_str() {
+        "baofeng_uv5r" | "rt3s_stock" | "rt3s_radiofoundry" => {}
+        _ => {
+            return Err(
+                "aioc: radio_profile must be \"baofeng_uv5r\", \"rt3s_stock\" or \"rt3s_radiofoundry\""
+                    .into(),
+            )
+        }
+    }
+    let rf_build = src.rf_build_profile.trim().to_ascii_lowercase();
+    match rf_build.as_str() {
+        "amateur" | "full" | "commercial" => {}
+        _ => {
+            return Err("aioc: rf_build_profile must be \"amateur\", \"full\" or \"commercial\"".into())
+        }
+    }
+    if src.rf_http_port == 0 || src.rf_rigctl_port == 0 || src.rf_usrp_port == 0 {
+        return Err("aioc: RadioFoundry ports cannot be 0".into());
+    }
     Ok(CfgAioc {
         enabled: src.enabled,
         mode,
@@ -242,6 +318,21 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
         bridge_local_only,
         bridge_issi: src.bridge_issi,
         bridge_gssi: src.bridge_gssi,
+        radio_profile: profile,
+        codeplug_tty: src.codeplug_tty.trim().to_string(),
+        codeplug_image_path: {
+            let p = src.codeplug_image_path.trim();
+            if p.is_empty() {
+                default_codeplug_path()
+            } else {
+                p.to_string()
+            }
+        },
+        rf_host: src.rf_host.trim().to_string(),
+        rf_http_port: src.rf_http_port,
+        rf_rigctl_port: src.rf_rigctl_port,
+        rf_usrp_port: src.rf_usrp_port,
+        rf_build_profile: rf_build,
     })
 }
 
@@ -258,6 +349,8 @@ mod tests {
         assert!(cfg.parallel_with_tetra);
         assert!(cfg.bridge_local_only);
         assert_eq!(cfg.bridge_issi, 900_001);
+        assert_eq!(cfg.radio_profile, "baofeng_uv5r");
+        assert_eq!(cfg.rf_build_profile, "amateur");
     }
 
     #[test]
