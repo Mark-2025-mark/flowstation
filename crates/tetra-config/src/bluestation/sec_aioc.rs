@@ -61,6 +61,10 @@ pub struct CfgAioc {
     pub rf_usrp_port: u16,
     /// Expected RF image: `amateur` (no privacy/AES) | `full` | `commercial`.
     pub rf_build_profile: String,
+    /// Manufacturer stock firmware .bin (codec/key + rollback).
+    pub rf_stock_firmware_path: String,
+    /// Directory for RT3S / RadioFoundry backups.
+    pub rf_backup_dir: String,
 }
 
 impl Default for CfgAioc {
@@ -127,6 +131,10 @@ pub struct CfgAiocDto {
     pub rf_usrp_port: u16,
     #[serde(default = "default_rf_build")]
     pub rf_build_profile: String,
+    #[serde(default)]
+    pub rf_stock_firmware_path: String,
+    #[serde(default = "default_rf_backup_dir")]
+    pub rf_backup_dir: String,
 
     #[serde(flatten)]
     pub extra: std::collections::HashMap<String, Value>,
@@ -163,6 +171,8 @@ impl Default for CfgAiocDto {
             rf_rigctl_port: default_rf_rigctl_port(),
             rf_usrp_port: default_rf_usrp_port(),
             rf_build_profile: default_rf_build(),
+            rf_stock_firmware_path: String::new(),
+            rf_backup_dir: default_rf_backup_dir(),
             extra: Default::default(),
         }
     }
@@ -221,6 +231,9 @@ fn default_rf_usrp_port() -> u16 {
 }
 fn default_rf_build() -> String {
     "amateur".to_string()
+}
+fn default_rf_backup_dir() -> String {
+    "/var/lib/flowstation/rt3s-backup".to_string()
 }
 
 pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
@@ -333,6 +346,11 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
         rf_rigctl_port: src.rf_rigctl_port,
         rf_usrp_port: src.rf_usrp_port,
         rf_build_profile: rf_build,
+        rf_stock_firmware_path: src.rf_stock_firmware_path.trim().to_string(),
+        rf_backup_dir: {
+            let p = src.rf_backup_dir.trim();
+            if p.is_empty() { default_rf_backup_dir() } else { p.to_string() }
+        },
     })
 }
 

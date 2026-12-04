@@ -135,6 +135,20 @@ Dashboard page **AIOC Walkie** exposes the checkboxes:
 
 **RadioFoundry privacy:** Amateur builds omit Basic Privacy / AES-256. Full and Commercial can include Basic Privacy (scramble) and AES-256 voice — check local band rules; IDs/TG stay visible with AES.
 
+### Firmware wizard (RT3S ↔ RadioFoundry)
+
+Yes, FlowStation can orchestrate: probe USB DFU → backup → install RadioFoundry → restore stock — via dashboard **Firmware wizard** + `contrib/aioc/rt3s_firmware.sh` (`rfoundry` when installed, else use [radiofoundry.org](https://radiofoundry.org) web installer).
+
+| Step | How |
+|------|-----|
+| Detect model / DFU | USB `0483:DF11` (“Digital Radio in USB mode”) |
+| Backup | `rfoundry backup` → `rf_backup_dir` |
+| Stock file | Keep a supported Retevis/TYT `.bin` (`rf_stock_firmware_path`) for codec/key + rollback |
+| Install RadioFoundry | Put radio in DFU, then `install_rf` |
+| Restore stock | DFU + `restore_stock` with the same `.bin` |
+
+**AIOC cannot enter HT DFU.** DFU = hold **PTT + SK1** at power-on on the **radio USB/programming cable**. AIOC DFU only reflashs the cable MCU (`1209:7388`).
+
 Rebuild FlowStation after pulling this code (`cargo build --release -j1`, keep `--features asterisk` if you already use SIP).
 
 ## Pi install
@@ -186,6 +200,8 @@ rf_http_port = 80
 rf_rigctl_port = 4532
 rf_usrp_port = 34001
 rf_build_profile = "amateur" # amateur | full | commercial
+rf_stock_firmware_path = ""  # path to manufacturer .bin
+rf_backup_dir = "/var/lib/flowstation/rt3s-backup"
 ```
 
 ### Modes quick guide

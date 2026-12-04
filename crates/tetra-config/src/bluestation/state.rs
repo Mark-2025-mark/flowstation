@@ -281,6 +281,8 @@ pub struct AiocRuntimeOverride {
     pub rf_rigctl_port: u16,
     pub rf_usrp_port: u16,
     pub rf_build_profile: String,
+    pub rf_stock_firmware_path: String,
+    pub rf_backup_dir: String,
 }
 
 impl Default for AiocRuntimeOverride {
@@ -313,6 +315,8 @@ impl Default for AiocRuntimeOverride {
             rf_rigctl_port: base.rf_rigctl_port,
             rf_usrp_port: base.rf_usrp_port,
             rf_build_profile: base.rf_build_profile,
+            rf_stock_firmware_path: base.rf_stock_firmware_path,
+            rf_backup_dir: base.rf_backup_dir,
         }
     }
 }

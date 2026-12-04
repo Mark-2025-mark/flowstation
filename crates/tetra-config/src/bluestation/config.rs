@@ -458,6 +458,8 @@ impl SharedConfig {
             base.rf_rigctl_port = o.rf_rigctl_port;
             base.rf_usrp_port = o.rf_usrp_port;
             base.rf_build_profile = o.rf_build_profile.clone();
+            base.rf_stock_firmware_path = o.rf_stock_firmware_path.clone();
+            base.rf_backup_dir = o.rf_backup_dir.clone();
             if base.bridge_tetra_local {
                 base.bridge_local_only = true;
             }
