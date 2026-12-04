@@ -25,6 +25,7 @@ pub mod net_telegram;
 pub mod net_telemetry;
 
 pub mod aioc;
+pub mod codeplug;
 pub mod backlight;
 pub mod health;
 pub mod service_control;
