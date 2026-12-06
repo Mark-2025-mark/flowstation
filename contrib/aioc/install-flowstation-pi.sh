@@ -91,23 +91,44 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 echo "using $(command -v cargo) — $(cargo --version)"
 
+echo "==> stop station services during compile (frees RAM)"
+for unit in flowstation tetra bluestation-bs miurastation; do
+  systemctl stop "$unit" 2>/dev/null || true
+done
+
 echo "==> cargo build --release -j${JOBS} --features ${FEATURES}"
 export CARGO_BUILD_JOBS="$JOBS"
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
-# Peak-RAM knobs for 1GB Pi (SIGKILL/OOM otherwise)
+# Peak-RAM / stability knobs for 1GB Pi:
+# - RUST_MIN_STACK: rustc 1.95 on aarch64 can SIGSEGV in LLVM InlineFunction
+#   with the default thread stack (rustc itself suggests raising it).
+# - codegen-units=1: one LLVM thread (codegen-units=16 caused SEGV on Pi 1GB).
+# - opt-level=2: still fast enough; opt-level=3 is the heaviest LLVM pass.
+# - no LTO / no incremental.
 export CARGO_INCREMENTAL=0
-export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
 export CARGO_PROFILE_RELEASE_LTO=false
 export CARGO_PROFILE_RELEASE_DEBUG=0
+export CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-2}"
+export RUST_MIN_STACK="${RUST_MIN_STACK:-33554432}"
 
 set +e
 cargo build --release -j"$JOBS" --features "$FEATURES"
 build_rc=$?
+if [[ $build_rc -ne 0 ]]; then
+  echo "==> first build failed (rc=$build_rc) — retry opt-level=1 + 64MiB rustc stack" >&2
+  export CARGO_PROFILE_RELEASE_OPT_LEVEL=1
+  export RUST_MIN_STACK=67108864
+  sync
+  echo 3 >/proc/sys/vm/drop_caches 2>/dev/null || true
+  cargo build --release -j"$JOBS" --features "$FEATURES"
+  build_rc=$?
+fi
 set -e
 if [[ $build_rc -ne 0 ]]; then
-  echo "cargo failed (rc=$build_rc). If you saw SIGKILL, the Pi ran out of RAM:" >&2
-  echo "  free -h; dmesg | tail -30 | grep -i -E 'kill|oom'" >&2
-  echo "Retry after:  SWAP_GIB=4 sudo -E bash contrib/aioc/install-flowstation-pi.sh" >&2
+  echo "cargo failed (rc=$build_rc). SIGKILL = RAM; SIGSEGV = try RUST_MIN_STACK=67108864" >&2
+  echo "  free -h; dmesg | tail -40 | grep -i -E 'kill|oom|segfault'" >&2
+  echo "Retry:  SWAP_GIB=4 RUST_MIN_STACK=67108864 sudo -E bash contrib/aioc/install-flowstation-pi.sh" >&2
   exit "$build_rc"
 fi
 
