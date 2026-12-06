@@ -6,9 +6,11 @@
 #   sudo bash contrib/aioc/activate-flow-for-tlm.sh
 # Or manually:
 #   sudo cp contrib/systemd/flowstation.service /etc/systemd/system/
-#   # edit WorkingDirectory / ExecStart paths if needed
 #   sudo systemctl daemon-reload
 #   sudo systemctl enable --now flowstation.service
+#
+# Do NOT reset all USB devices in ExecStartPre: on Pi 3B+ the Ethernet MAC is
+# USB-attached and a bulk re-auth kills DNS/SIP at boot.
 
 [Unit]
 Description=FlowStation TETRA base station (bluestation-bs)
@@ -25,8 +27,6 @@ Type=simple
 User=root
 WorkingDirectory=/root/flowstation
 Environment=RUST_LOG=info
-# Soft USB reset before start (helps "Too late to produce TX block" after soft restarts).
-ExecStartPre=/bin/sh -c 'for dev in /sys/bus/usb/devices/*/idVendor; do dir=$(dirname "$dev"); [ -f "$dir/authorized" ] && echo 0 > "$dir/authorized" && sleep 0.5 && echo 1 > "$dir/authorized"; done; sleep 1'
 ExecStart=/root/flowstation/target/release/bluestation-bs /root/flowstation/config.toml
 KillSignal=SIGINT
 Restart=on-failure

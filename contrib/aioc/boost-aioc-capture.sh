@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Raise AIOC capture level so software VOX / parrot can open COS.
-# No FlowStation rebuild — ALSA mixer + optional softvol plugin.
+# DEPRECATED — do not use on production Pis.
+# Softvol / capture boost distorted levels; the worker applies VOX-only digital
+# gain and leaves recorded PCM untouched. Capture on AIOC is typically already
+# at 0 dB / max. Prefer a current FlowStation build instead of this script.
 #
-# Usage:
+# Usage (legacy only):
 #   sudo bash contrib/aioc/boost-aioc-capture.sh
-#   # then in AIOC Walkie → Advanced → ALSA device = aiocgain  → Save
-#   # (or leave empty if amixer Capture alone is enough)
 set -euo pipefail
+echo "WARNING: boost-aioc-capture.sh is deprecated — aborting. Use worker VOX gain." >&2
+exit 1
+# --- legacy body kept below for reference (unreachable) ---
 
 CARD="${1:-}"
 if [[ -z "$CARD" ]]; then

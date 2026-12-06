@@ -899,7 +899,7 @@ voice_service = true
 # usb_vid = "1209"
 # usb_pid = "7388"
 # hangtime_ms = 1000
-# beacon_interval_secs = 0
+# beacon_interval_secs = 0      # KEEP 0 unless you want timed Morse TX (mode=beacon only)
 # beacon_text = "VVV DE FLOW"
 # tail_test_interval_secs = 0     # scheduled repeater cola/tail probe
 # tail_test_tx_ms = 1500

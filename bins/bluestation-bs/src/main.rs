@@ -302,16 +302,36 @@ fn build_bs_stack(
 
     // Register Asterisk SIP/RTP entity if enabled. Only compiled in with the
     // `asterisk` feature, which links the native TETRA codec.
+    // DNS can fail briefly after boot (Pi 3B+ Ethernet is USB); retry instead of panic.
     #[cfg(feature = "asterisk")]
     if cfg.config().asterisk.enabled {
-        match AsteriskEntity::new(cfg.clone()) {
-            Ok(asterisk_entity) => {
-                router.register_entity(Box::new(asterisk_entity));
-                eprintln!(" -> Asterisk SIP integration enabled");
+        let mut registered = false;
+        let mut last_err = None;
+        for attempt in 1..=12u32 {
+            match AsteriskEntity::new(cfg.clone()) {
+                Ok(asterisk_entity) => {
+                    router.register_entity(Box::new(asterisk_entity));
+                    eprintln!(" -> Asterisk SIP integration enabled");
+                    registered = true;
+                    break;
+                }
+                Err(err) => {
+                    eprintln!(
+                        " -> Asterisk SIP not ready (attempt {attempt}/12): {err}"
+                    );
+                    last_err = Some(err);
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                }
             }
-            Err(err) => {
-                panic!("Failed to start Asterisk SIP integration: {}", err);
-            }
+        }
+        if !registered {
+            eprintln!(
+                "WARNING: Asterisk SIP disabled for this run (DNS/bind failed): {}",
+                last_err
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "unknown".into())
+            );
+            eprintln!("          Fix network / remote_host and restart flowstation when ready.");
         }
     }
 

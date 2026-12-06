@@ -2,6 +2,9 @@
 //!
 //! Runs on its own thread. Re-reads `effective_aioc()` live so dashboard saves apply
 //! without restart (USB reopen on enable edge / device change).
+//!
+//! AIOC supports simultaneous capture+playback (full duplex). Digital RX gain is
+//! applied **only** to VOX detection — never to the recorded/retransmitted PCM.
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,23 +19,25 @@ use super::ptt::PttCos;
 use super::status::{AiocRuntimeStatus, set_status};
 
 const CHUNK: usize = 320; // 40 ms @ 8 kHz
-// HT speaker → AIOC mic is usually very quiet (idle ~0.002 raw). Gain helps
-// recording level; VOX opens on a small absolute lift above the noise floor.
-const RX_GAIN: f32 = 10.0;
-const VOX_OPEN_DELTA: f32 = 0.010; // after gain
+/// Amplify a copy of RX for VOX only (HT speaker → AIOC mic is often quiet).
+const VOX_GAIN: f32 = 10.0;
+const VOX_OPEN_DELTA: f32 = 0.010; // after VOX_GAIN
 const VOX_CLOSE_DELTA: f32 = 0.004;
 const VOX_ABS_ON: f32 = 0.008;
 const VOX_ABS_OFF: f32 = 0.004;
 const MAX_RECORD_SECS: f32 = 90.0;
 
-fn apply_rx_gain(samples: &mut [i16], gain: f32) {
-    if (gain - 1.0).abs() < 0.01 {
-        return;
+fn rms_with_gain(samples: &[i16], gain: f32) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
     }
+    let mut acc = 0.0f64;
+    let g = gain as f64;
     for s in samples {
-        let v = (*s as f32 * gain).round();
-        *s = v.clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+        let v = ((*s as f64 / i16::MAX as f64) * g).clamp(-1.0, 1.0);
+        acc += v * v;
     }
+    ((acc / samples.len() as f64).sqrt()) as f32
 }
 
 pub fn spawn_aioc_worker(cfg: SharedConfig) -> Option<thread::JoinHandle<()>> {
@@ -56,34 +61,10 @@ struct AiocWorker {
 }
 
 struct Session {
-    /// Half-duplex USB: only one of capture/playback is open at a time.
-    capture: Option<Capture>,
-    playback: Option<Playback>,
+    capture: Capture,
+    playback: Playback,
     ptt: PttCos,
     device: String,
-}
-
-impl Session {
-    fn ensure_rx(&mut self) -> Result<(), String> {
-        if self.playback.take().is_some() {
-            // Give the USB audio interface a beat to release the iso endpoint.
-            thread::sleep(Duration::from_millis(80));
-        }
-        if self.capture.is_none() {
-            self.capture = Some(Capture::open(&self.device).map_err(|e| format!("arecord: {e}"))?);
-        }
-        Ok(())
-    }
-
-    fn ensure_tx(&mut self) -> Result<(), String> {
-        if self.capture.take().is_some() {
-            thread::sleep(Duration::from_millis(80));
-        }
-        if self.playback.is_none() {
-            self.playback = Some(Playback::open(&self.device).map_err(|e| format!("aplay: {e}"))?);
-        }
-        Ok(())
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,9 +90,11 @@ impl AiocWorker {
         let mut cos_latched = false;
         let mut noise_ema: f32 = 0.0;
         let mut speech_peak: f32 = 0.0;
+        let mut record_peak_rms: f32 = 0.0;
         let mut tx_count: u64 = 0;
         let mut last_enabled = false;
         let mut last_mode = String::new();
+        let mut last_ptt = false;
 
         loop {
             let aioc = self.cfg.effective_aioc();
@@ -124,6 +107,7 @@ impl AiocWorker {
                 phase = Phase::Idle;
                 record.clear();
                 last_enabled = false;
+                last_ptt = false;
                 set_status(AiocRuntimeStatus {
                     running: true,
                     enabled: false,
@@ -137,8 +121,8 @@ impl AiocWorker {
                 continue;
             }
 
-            // Open / reopen session when enabled edge or mode change needs fresh pipes.
-            let need_open = session.is_none() || (!last_enabled && aioc.enabled) || last_mode != aioc.mode;
+            let need_open =
+                session.is_none() || (!last_enabled && aioc.enabled) || last_mode != aioc.mode;
             if need_open {
                 session.take();
                 if !probe.usb_present {
@@ -163,25 +147,32 @@ impl AiocWorker {
                         mode: aioc.mode.clone(),
                         state: "waiting_alsa".into(),
                         usb_present: probe.usb_present,
-                        note: "USB seen but no AIOC sound card — check `cat /proc/asound/cards` and set ALSA device (do not use the system default)".into(),
+                        note: "USB seen but no AIOC sound card — check `cat /proc/asound/cards` and set ALSA device".into(),
                         ..Default::default()
                     });
                     thread::sleep(Duration::from_millis(800));
                     continue;
                 };
-                match open_session(&aioc.ptt_method, &device, &probe.hidraw_paths, &probe.tty_acm_paths)
-                {
+                match open_session(
+                    &aioc.ptt_method,
+                    &device,
+                    &probe.hidraw_paths,
+                    &probe.tty_acm_paths,
+                ) {
                     Ok(s) => {
                         info!(
                             device = %s.device,
                             ptt = %s.ptt.backend_label(),
+                            hidraw = ?probe.hidraw_paths,
+                            tty_acm = ?probe.tty_acm_paths,
                             mode = %aioc.mode,
-                            "AIOC session open"
+                            "AIOC session open (full-duplex capture+playback)"
                         );
                         session = Some(s);
                         phase = Phase::Idle;
                         record.clear();
                         play_pos = 0;
+                        last_ptt = false;
                         beacon_deadline = Instant::now()
                             + Duration::from_secs(aioc.beacon_interval_secs.max(1) as u64);
                         if aioc.mode == "tail_test" && aioc.tail_test_interval_secs > 0 {
@@ -216,29 +207,13 @@ impl AiocWorker {
                 continue;
             };
 
-            // RX path (skip capture while mid-TX — half-duplex AIOC).
-            let tx_phase = matches!(phase, Phase::Playing | Phase::TailTx);
-            if !tx_phase {
-                if let Err(e) = sess.ensure_rx() {
-                    warn!("AIOC RX open: {e}");
+            let samples = match sess.capture.read_samples(CHUNK) {
+                Ok(s) => s,
+                Err(e) => {
+                    warn!("AIOC capture error: {e}");
                     session = None;
                     thread::sleep(Duration::from_millis(500));
                     continue;
-                }
-            }
-
-            // Capture a chunk (silence stub while transmitting).
-            let samples = if tx_phase {
-                vec![0i16; CHUNK]
-            } else {
-                match sess.capture.as_mut().unwrap().read_samples(CHUNK) {
-                    Ok(s) => s,
-                    Err(e) => {
-                        warn!("AIOC capture error: {e}");
-                        session = None;
-                        thread::sleep(Duration::from_millis(500));
-                        continue;
-                    }
                 }
             };
             if samples.is_empty() {
@@ -246,11 +221,10 @@ impl AiocWorker {
                 session = None;
                 continue;
             }
-            let mut samples = samples;
-            apply_rx_gain(&mut samples, RX_GAIN);
-            let last_rms = audio::rms(&samples);
 
-            // Track quiet-channel energy (after gain) so soft HT audio still opens COS.
+            // VOX uses gained RMS; record/playback keep raw samples.
+            let last_rms = rms_with_gain(&samples, VOX_GAIN);
+
             if !cos_latched {
                 noise_ema = if noise_ema <= 0.0 {
                     last_rms
@@ -260,8 +234,6 @@ impl AiocWorker {
             }
             let open_thr = (noise_ema + VOX_OPEN_DELTA).max(VOX_ABS_ON);
             let close_thr = (noise_ema + VOX_CLOSE_DELTA).max(VOX_ABS_OFF).min(open_thr);
-            // Peak-relative release: after loud speech (rms 0.4–0.7) HT squelch hiss
-            // often sits above a fixed VOX_OFF and would stick forever in "recording".
             if last_rms >= open_thr {
                 speech_peak = speech_peak.max(last_rms);
             } else {
@@ -276,25 +248,40 @@ impl AiocWorker {
             if !vox_open {
                 speech_peak = 0.0;
             }
-            // `hw` alone is a trap on stock AIOC+HT without SPK-COS / VCOS enabled:
-            // HID often returns Some(false) forever, so parrot never records. Treat
-            // asserted HID COS as busy, otherwise fall back to audio energy (same as vox).
+
             let hw_cos = sess.ptt.read_hw_cos();
             let cos = match aioc.cos_source.as_str() {
                 "hw" => hw_cos == Some(true) || vox_open,
                 "vox" => vox_open,
                 _ => false,
             };
+            if cos != cos_latched {
+                if cos {
+                    info!(
+                        rms = format!("{last_rms:.3}"),
+                        thr = format!("{open_thr:.3}"),
+                        noise = format!("{noise_ema:.3}"),
+                        hw = ?hw_cos,
+                        "AIOC VOX/COS open"
+                    );
+                } else {
+                    info!(
+                        rms = format!("{last_rms:.3}"),
+                        thr = format!("{peak_hold:.3}"),
+                        "AIOC VOX/COS close"
+                    );
+                }
+            }
             cos_latched = cos;
 
             let mode = aioc.mode.as_str();
             let mut note = String::new();
             let mut ptt_keyed = false;
+            let prev_phase = phase;
 
             match mode {
                 "listen" => {
                     phase = if cos { Phase::Recording } else { Phase::Idle };
-                    // Keep a rolling buffer for diagnostics only (last 5 s).
                     record.extend_from_slice(&samples);
                     let max = SAMPLE_RATE as usize * 5;
                     if record.len() > max {
@@ -304,7 +291,6 @@ impl AiocWorker {
                     note = "listen — monitoring COS/audio".into();
                 }
                 "parrot" | "bridge" | "crossband" => {
-                    // Analog parrot / store-and-forward. Bridge also feeds the TETRA bus.
                     if mode == "bridge"
                         && aioc.bridge_tetra_local
                         && aioc.bridge_analog_to_tetra
@@ -312,7 +298,6 @@ impl AiocWorker {
                     {
                         super::bridge::push_ul_pcm(&samples);
                     }
-                    // TETRA → AIOC TX when bridge downlink has PCM and channel is idle.
                     if mode == "bridge"
                         && aioc.bridge_tetra_local
                         && aioc.bridge_tetra_to_analog
@@ -321,16 +306,10 @@ impl AiocWorker {
                     {
                         let dl = super::bridge::take_dl_pcm(CHUNK);
                         if dl.len() >= CHUNK / 4 {
-                            if sess.ensure_tx().is_ok() {
-                                sess.ptt.set_ptt(true);
-                                let _ = sess
-                                    .playback
-                                    .as_mut()
-                                    .map(|p| p.write_samples(&dl));
-                                sess.ptt.set_ptt(false);
-                                tx_count = tx_count.saturating_add(1);
-                                let _ = sess.ensure_rx();
-                            }
+                            set_ptt_logged(sess, true, &mut last_ptt);
+                            let _ = sess.playback.write_samples(&dl);
+                            set_ptt_logged(sess, false, &mut last_ptt);
+                            tx_count = tx_count.saturating_add(1);
                         }
                     }
                     match phase {
@@ -338,6 +317,7 @@ impl AiocWorker {
                             if cos {
                                 record.clear();
                                 record.extend_from_slice(&samples);
+                                record_peak_rms = last_rms;
                                 phase = Phase::Recording;
                             } else {
                                 phase = Phase::Idle;
@@ -346,6 +326,7 @@ impl AiocWorker {
                         Phase::Recording => {
                             if cos {
                                 record.extend_from_slice(&samples);
+                                record_peak_rms = record_peak_rms.max(last_rms);
                                 let max = (MAX_RECORD_SECS * SAMPLE_RATE as f32) as usize;
                                 if record.len() > max {
                                     record.truncate(max);
@@ -354,14 +335,21 @@ impl AiocWorker {
                                 hang_deadline = Instant::now()
                                     + Duration::from_millis(aioc.hangtime_ms as u64);
                                 phase = Phase::Hang;
+                                let secs = record.len() as f32 / SAMPLE_RATE as f32;
+                                info!(
+                                    secs = format!("{secs:.2}"),
+                                    peak_rms = format!("{record_peak_rms:.3}"),
+                                    "AIOC parrot record end → hang"
+                                );
                             }
                         }
                         Phase::Hang => {
                             if cos {
                                 record.extend_from_slice(&samples);
+                                record_peak_rms = record_peak_rms.max(last_rms);
                                 phase = Phase::Recording;
                             } else if Instant::now() >= hang_deadline {
-                                let min_samples = SAMPLE_RATE as usize / 10; // 100 ms
+                                let min_samples = SAMPLE_RATE as usize / 10;
                                 if record.len() > min_samples {
                                     if mode == "bridge"
                                         && aioc.bridge_tetra_local
@@ -369,31 +357,22 @@ impl AiocWorker {
                                     {
                                         super::bridge::push_ul_pcm(&record);
                                     }
-                                    match sess.ensure_tx() {
-                                        Ok(()) => {
-                                            play_pos = 0;
-                                            sess.ptt.set_ptt(true);
-                                            ptt_keyed = true;
-                                            phase = Phase::Playing;
-                                            tx_count = tx_count.saturating_add(1);
-                                            note = format!(
-                                                "parrot — starting TX {:.1}s via {}",
-                                                record.len() as f32 / SAMPLE_RATE as f32,
-                                                sess.ptt.backend_label()
-                                            );
-                                        }
-                                        Err(e) => {
-                                            warn!("AIOC TX open failed: {e}");
-                                            note = format!("parrot — TX open failed: {e}");
-                                            record.clear();
-                                            phase = Phase::Idle;
-                                            let _ = sess.ensure_rx();
-                                        }
-                                    }
+                                    play_pos = 0;
+                                    set_ptt_logged(sess, true, &mut last_ptt);
+                                    ptt_keyed = true;
+                                    phase = Phase::Playing;
+                                    tx_count = tx_count.saturating_add(1);
+                                    let secs = record.len() as f32 / SAMPLE_RATE as f32;
+                                    info!(
+                                        secs = format!("{secs:.2}"),
+                                        peak_rms = format!("{record_peak_rms:.3}"),
+                                        ptt = %sess.ptt.backend_label(),
+                                        "AIOC parrot TX start"
+                                    );
                                 } else {
-                                    note = format!(
-                                        "parrot — buf too short ({:.2}s) — hold COS longer",
-                                        record.len() as f32 / SAMPLE_RATE as f32
+                                    warn!(
+                                        samples = record.len(),
+                                        "AIOC parrot buf too short — discard"
                                     );
                                     record.clear();
                                     phase = Phase::Idle;
@@ -402,48 +381,25 @@ impl AiocWorker {
                         }
                         Phase::Playing => {
                             ptt_keyed = true;
-                            if sess.playback.is_none() {
-                                if let Err(e) = sess.ensure_tx() {
-                                    warn!("AIOC TX reopen: {e}");
-                                    sess.ptt.set_ptt(false);
-                                    record.clear();
-                                    phase = Phase::Idle;
-                                    let _ = sess.ensure_rx();
-                                    continue;
-                                }
-                            }
                             let end = (play_pos + CHUNK).min(record.len());
                             if play_pos < end {
-                                if let Err(e) = sess
-                                    .playback
-                                    .as_mut()
-                                    .unwrap()
-                                    .write_samples(&record[play_pos..end])
+                                if let Err(e) =
+                                    sess.playback.write_samples(&record[play_pos..end])
                                 {
                                     warn!("AIOC playback: {e}");
-                                    sess.ptt.set_ptt(false);
+                                    set_ptt_logged(sess, false, &mut last_ptt);
                                     session = None;
                                     continue;
                                 }
                                 play_pos = end;
                             }
                             if play_pos >= record.len() {
-                                let _ = sess
-                                    .playback
-                                    .as_mut()
-                                    .unwrap()
-                                    .write_samples(&vec![0i16; CHUNK]);
-                                sess.ptt.set_ptt(false);
+                                let _ = sess.playback.write_samples(&vec![0i16; CHUNK]);
+                                set_ptt_logged(sess, false, &mut last_ptt);
                                 ptt_keyed = false;
+                                info!(tx_count, "AIOC parrot TX end");
                                 record.clear();
                                 phase = Phase::Idle;
-                                let _ = sess.ensure_rx();
-                                if aioc.beacon_interval_secs > 0 {
-                                    beacon_deadline = Instant::now()
-                                        + Duration::from_secs(
-                                            aioc.beacon_interval_secs.max(10) as u64,
-                                        );
-                                }
                             }
                         }
                     }
@@ -470,11 +426,10 @@ impl AiocWorker {
                             Phase::Hang => format!(
                                 "parrot — hang {:.0} ms then TX · buf {:.1}s · rms={last_rms:.3}",
                                 aioc.hangtime_ms as f32,
-                                record.len() as f32 / SAMPLE_RATE as f32,
-                                last_rms
+                                record.len() as f32 / SAMPLE_RATE as f32
                             ),
                             Phase::Playing => format!(
-                                "parrot — TX playing · PTT {} · {:.0}%",
+                                "parrot — TX · PTT {} · {:.0}%",
                                 sess.ptt.backend_label(),
                                 if record.is_empty() {
                                     100.0
@@ -483,121 +438,80 @@ impl AiocWorker {
                                 }
                             ),
                             Phase::Recording => format!(
-                                "parrot — recording · rms={last_rms:.3} · {:.1}s (unkey to hang→TX)",
+                                "parrot — recording · rms={last_rms:.3} · {:.1}s",
                                 record.len() as f32 / SAMPLE_RATE as f32
                             ),
                             _ if !cos && last_rms >= open_thr * 0.6 => format!(
-                                "parrot — rms={last_rms:.3} thr={open_thr:.3} (near VOX — raise HT volume if COS stays off)"
+                                "parrot — rms={last_rms:.3} thr={open_thr:.3} (near VOX)"
                             ),
                             _ => format!(
-                                "parrot (loro) — wait for audio · thr={open_thr:.3} · gain×{RX_GAIN:.0} · PTT {}",
+                                "parrot (loro) — wait · thr={open_thr:.3} · PTT {}",
                                 sess.ptt.backend_label()
                             ),
                         };
-                        // Optional courtesy beacon while parrot is idle (Advanced → beacon interval).
-                        if matches!(phase, Phase::Idle)
-                            && !cos
-                            && aioc.beacon_interval_secs > 0
-                            && Instant::now() >= beacon_deadline
-                        {
-                            record = render_morse_pcm(&aioc.beacon_text, SAMPLE_RATE);
-                            play_pos = 0;
-                            if sess.ensure_tx().is_ok() {
-                                sess.ptt.set_ptt(true);
-                                ptt_keyed = true;
-                                phase = Phase::Playing;
-                                tx_count = tx_count.saturating_add(1);
-                                note = format!(
-                                    "parrot — beacon TX “{}” · {}",
-                                    aioc.beacon_text,
-                                    sess.ptt.backend_label()
-                                );
-                                beacon_deadline = Instant::now()
-                                    + Duration::from_secs(aioc.beacon_interval_secs.max(10) as u64);
-                            } else {
-                                beacon_deadline = Instant::now() + Duration::from_secs(5);
-                            }
-                        }
                     }
                 }
                 "beacon" => {
                     if phase == Phase::Playing {
                         ptt_keyed = true;
-                        if sess.ensure_tx().is_err() {
-                            sess.ptt.set_ptt(false);
+                        let end = (play_pos + CHUNK).min(record.len());
+                        if play_pos < end {
+                            if let Err(e) = sess.playback.write_samples(&record[play_pos..end]) {
+                                warn!("AIOC beacon playback: {e}");
+                                set_ptt_logged(sess, false, &mut last_ptt);
+                                session = None;
+                                continue;
+                            }
+                            play_pos = end;
+                        }
+                        if play_pos >= record.len() {
+                            set_ptt_logged(sess, false, &mut last_ptt);
+                            ptt_keyed = false;
+                            record.clear();
                             phase = Phase::BeaconWait;
-                        } else {
-                            let end = (play_pos + CHUNK).min(record.len());
-                            if play_pos < end {
-                                let _ = sess
-                                    .playback
-                                    .as_mut()
-                                    .unwrap()
-                                    .write_samples(&record[play_pos..end]);
-                                play_pos = end;
-                            }
-                            if play_pos >= record.len() {
-                                sess.ptt.set_ptt(false);
-                                ptt_keyed = false;
-                                record.clear();
-                                phase = Phase::BeaconWait;
-                                let iv = aioc.beacon_interval_secs.max(10) as u64;
-                                beacon_deadline = Instant::now() + Duration::from_secs(iv);
-                                let _ = sess.ensure_rx();
-                            }
+                            let iv = aioc.beacon_interval_secs.max(10) as u64;
+                            beacon_deadline = Instant::now() + Duration::from_secs(iv);
+                            info!(next_secs = iv, "AIOC beacon TX end");
                         }
                     } else if Instant::now() >= beacon_deadline && aioc.beacon_interval_secs > 0 {
                         record = render_morse_pcm(&aioc.beacon_text, SAMPLE_RATE);
                         play_pos = 0;
-                        match sess.ensure_tx() {
-                            Ok(()) => {
-                                sess.ptt.set_ptt(true);
-                                ptt_keyed = true;
-                                phase = Phase::Playing;
-                                tx_count = tx_count.saturating_add(1);
-                            }
-                            Err(e) => {
-                                warn!("AIOC beacon TX open: {e}");
-                                note = format!("beacon — TX open failed: {e}");
-                                phase = Phase::BeaconWait;
-                                beacon_deadline = Instant::now() + Duration::from_secs(5);
-                            }
-                        }
+                        set_ptt_logged(sess, true, &mut last_ptt);
+                        ptt_keyed = true;
+                        phase = Phase::Playing;
+                        tx_count = tx_count.saturating_add(1);
+                        info!(
+                            text = %aioc.beacon_text,
+                            interval = aioc.beacon_interval_secs,
+                            ptt = %sess.ptt.backend_label(),
+                            "AIOC beacon TX start"
+                        );
                     } else {
                         phase = Phase::BeaconWait;
                     }
-                    if note.is_empty() {
-                        note = format!(
-                            "beacon “{}” every {}s · {}",
-                            aioc.beacon_text,
-                            aioc.beacon_interval_secs,
-                            sess.ptt.backend_label()
-                        );
-                    }
+                    note = format!(
+                        "beacon “{}” every {}s · {}",
+                        aioc.beacon_text,
+                        aioc.beacon_interval_secs,
+                        sess.ptt.backend_label()
+                    );
                 }
                 "tail_test" => {
                     match phase {
                         Phase::TailTx => {
                             ptt_keyed = true;
-                            if sess.ensure_tx().is_ok() {
-                                let end = (play_pos + CHUNK).min(record.len());
-                                if play_pos < end {
-                                    let _ = sess
-                                        .playback
-                                        .as_mut()
-                                        .unwrap()
-                                        .write_samples(&record[play_pos..end]);
-                                    play_pos = end;
-                                }
+                            let end = (play_pos + CHUNK).min(record.len());
+                            if play_pos < end {
+                                let _ = sess.playback.write_samples(&record[play_pos..end]);
+                                play_pos = end;
                             }
                             if play_pos >= record.len() || Instant::now() >= tail_deadline {
-                                sess.ptt.set_ptt(false);
+                                set_ptt_logged(sess, false, &mut last_ptt);
                                 ptt_keyed = false;
                                 phase = Phase::TailListen;
                                 tail_deadline = Instant::now()
                                     + Duration::from_millis(aioc.tail_listen_ms as u64);
                                 note = "tail listen…".into();
-                                let _ = sess.ensure_rx();
                             }
                         }
                         Phase::TailListen => {
@@ -612,26 +526,17 @@ impl AiocWorker {
                         }
                         _ => {
                             if aioc.tail_test_interval_secs > 0 && Instant::now() >= tail_deadline {
-                                // TX burst: 1 kHz tone
                                 let n = (SAMPLE_RATE as u64 * aioc.tail_test_tx_ms as u64 / 1000)
                                     as usize;
                                 record = tone_pcm(1000.0, n);
                                 play_pos = 0;
-                                match sess.ensure_tx() {
-                                    Ok(()) => {
-                                        sess.ptt.set_ptt(true);
-                                        ptt_keyed = true;
-                                        phase = Phase::TailTx;
-                                        tail_deadline = Instant::now()
-                                            + Duration::from_millis(aioc.tail_test_tx_ms as u64);
-                                        tx_count = tx_count.saturating_add(1);
-                                    }
-                                    Err(e) => {
-                                        warn!("AIOC tail TX open: {e}");
-                                        note = format!("tail_test — TX open failed: {e}");
-                                        phase = Phase::Idle;
-                                    }
-                                }
+                                set_ptt_logged(sess, true, &mut last_ptt);
+                                ptt_keyed = true;
+                                phase = Phase::TailTx;
+                                tail_deadline = Instant::now()
+                                    + Duration::from_millis(aioc.tail_test_tx_ms as u64);
+                                tx_count = tx_count.saturating_add(1);
+                                info!("AIOC tail_test TX start");
                             } else {
                                 phase = Phase::Idle;
                             }
@@ -645,6 +550,10 @@ impl AiocWorker {
                     note = format!("unknown mode {}", aioc.mode);
                     phase = Phase::Idle;
                 }
+            }
+
+            if prev_phase != Phase::Recording && phase == Phase::Recording {
+                info!(rms = format!("{last_rms:.3}"), "AIOC parrot record start");
             }
 
             let record_secs = record.len() as f32 / SAMPLE_RATE as f32;
@@ -667,6 +576,20 @@ impl AiocWorker {
     }
 }
 
+fn set_ptt_logged(sess: &mut Session, keyed: bool, last: &mut bool) {
+    if *last == keyed {
+        sess.ptt.set_ptt(keyed);
+        return;
+    }
+    sess.ptt.set_ptt(keyed);
+    *last = keyed;
+    info!(
+        keyed,
+        method = %sess.ptt.backend_label(),
+        "AIOC PTT"
+    );
+}
+
 fn phase_name(p: Phase) -> &'static str {
     match p {
         Phase::Idle => "idle",
@@ -685,16 +608,15 @@ fn open_session(
     hidraw: &[std::path::PathBuf],
     tty: &[std::path::PathBuf],
 ) -> Result<Session, String> {
-    // Open RX only — AIOC USB audio is effectively half-duplex with arecord+aplay.
+    let capture = Capture::open(device).map_err(|e| format!("arecord: {e}"))?;
+    let playback = Playback::open(device).map_err(|e| format!("aplay: {e}"))?;
     let ptt = PttCos::open(ptt_method, hidraw, tty);
-    let mut sess = Session {
-        capture: None,
-        playback: None,
+    Ok(Session {
+        capture,
+        playback,
         ptt,
         device: device.to_string(),
-    };
-    sess.ensure_rx()?;
-    Ok(sess)
+    })
 }
 
 fn tone_pcm(freq: f64, n: usize) -> Vec<i16> {

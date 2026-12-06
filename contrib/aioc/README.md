@@ -156,17 +156,10 @@ Rebuild FlowStation after pulling this code (`cargo build --release -j1`, keep `
 
 ## Parrot hears audio (RMS moves) but never TX
 
-Usually **COS stays off** because HT→AIOC mic level is too low for software VOX.
-
 1. RT3S on **analog** channel, **volume UP**, walkie **VOX OFF**.
-2. Boost capture (no rebuild):
-
-```bash
-sudo bash contrib/aioc/boost-aioc-capture.sh
-# AIOC Walkie → Advanced → ALSA device = aiocgain → Save
-```
-
-3. After pulling a build with RX gain + adaptive VOX, COS should open when the other HT talks (state → recording → hang → TX).
+2. Do **not** use `boost-aioc-capture.sh` / softvol — capture is already hot; digital gain is VOX-only inside the worker.
+3. Confirm PTT backend shows `hid+serial:…` (probe must find `/dev/ttyACM*` for this VID:PID). If only `hid:…`, serial PTT is missing.
+4. Watch `journalctl -u flowstation -f` for `AIOC VOX/COS`, `parrot TX start`, `AIOC PTT`.
 
 ## Tetra Live Monitor (port 5000) — DASH FLOW
 
@@ -249,8 +242,8 @@ rf_backup_dir = "/var/lib/flowstation/rt3s-backup"
 | Mode | Behaviour |
 |------|-----------|
 | `listen` | Monitor COS / RMS only |
-| `parrot` | Record while COS, wait hangtime, TX playback (loro) |
-| `beacon` | Periodic Morse over PTT |
+| `parrot` | Record while COS, wait hangtime, TX playback (loro). No auto Morse — set `beacon_interval_secs = 0` |
+| `beacon` | Periodic Morse over PTT only when `beacon_interval_secs > 0` |
 | `tail_test` | TX tone burst, then listen for repeater hang |
 | `bridge` | Same as parrot + local TETRA bridge flags |
 | `crossband` | Intended RX-AIOC→TX-AIOC; one cable ≈ parrot |

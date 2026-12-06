@@ -36,6 +36,11 @@ pub fn probe_aioc(cfg: &CfgAioc) -> AiocDeviceSnapshot {
             "USB seen but no hidraw — install contrib/aioc/99-aioc.rules and replug".into(),
         );
     }
+    if snap.usb_present && snap.tty_acm_paths.is_empty() {
+        snap.notes.push(
+            "USB seen but no ttyACM for this VID:PID — serial PTT unavailable".into(),
+        );
+    }
     if snap.usb_present && snap.alsa_cards.is_empty() {
         snap.notes
             .push("No ALSA card labelled AIOC yet — check `cat /proc/asound/cards`".into());
@@ -71,44 +76,13 @@ fn find_hidraw_for_vid_pid(vid: &str, pid: &str) -> Vec<PathBuf> {
     for ent in entries.flatten() {
         let name = ent.file_name();
         let name = name.to_string_lossy();
-        // uevent DEVICE=/dev/hidrawN; climb to USB interface for idVendor
         let device = ent.path().join("device");
-        if hid_device_matches(&device, vid, pid) {
+        if usb_ancestor_matches(&device, vid, pid) {
             out.push(PathBuf::from(format!("/dev/{name}")));
         }
     }
     out.sort();
     out
-}
-
-fn hid_device_matches(device: &Path, vid: &str, pid: &str) -> bool {
-    // Walk up a few levels looking for idVendor/idProduct.
-    let mut cur = device.to_path_buf();
-    for _ in 0..8 {
-        let v = read_trimmed(cur.join("idVendor"));
-        let p = read_trimmed(cur.join("idProduct"));
-        if !v.is_empty() && !p.is_empty() {
-            return v.eq_ignore_ascii_case(vid) && p.eq_ignore_ascii_case(pid);
-        }
-        if !cur.pop() {
-            break;
-        }
-    }
-    // Fallback: uevent HID_ID=0003:00001209:00007388
-    if let Ok(uevent) = fs::read_to_string(device.join("uevent")) {
-        let needle = format!(
-            ":{:0>8}:{:0>8}",
-            vid.to_ascii_lowercase(),
-            pid.to_ascii_lowercase()
-        );
-        // HID_ID uses 8 hex digits; also accept short form in MODALIAS
-        if uevent.to_ascii_lowercase().contains(&format!("{vid}:{pid}"))
-            || uevent.to_ascii_lowercase().contains(&needle)
-        {
-            return true;
-        }
-    }
-    false
 }
 
 fn find_tty_acm_for_vid_pid(vid: &str, pid: &str) -> Vec<PathBuf> {
@@ -123,12 +97,79 @@ fn find_tty_acm_for_vid_pid(vid: &str, pid: &str) -> Vec<PathBuf> {
             continue;
         }
         let device = ent.path().join("device");
-        if hid_device_matches(&device, vid, pid) {
+        if usb_ancestor_matches(&device, vid, pid) {
             out.push(PathBuf::from(format!("/dev/{name}")));
         }
     }
     out.sort();
     out
+}
+
+/// Walk from a class device symlink up to the USB device that owns `idVendor`/`idProduct`.
+///
+/// `/sys/class/tty/ttyACM0/device` is a symlink; lexical `Path::pop` never reaches the USB
+/// node. Resolve with `canonicalize` first, then climb parents.
+pub(crate) fn usb_ancestor_matches(device: &Path, vid: &str, pid: &str) -> bool {
+    let start = fs::canonicalize(device).unwrap_or_else(|_| device.to_path_buf());
+    let mut cur = Some(start.as_path());
+    for _ in 0..12 {
+        let Some(path) = cur else {
+            break;
+        };
+        let v = read_trimmed(path.join("idVendor"));
+        let p = read_trimmed(path.join("idProduct"));
+        if !v.is_empty() && !p.is_empty() {
+            return hex_id_eq(&v, vid) && hex_id_eq(&p, pid);
+        }
+        // Fallback: uevent may carry PRODUCT=1209/7388/100 (no leading zeros).
+        if let Ok(uevent) = fs::read_to_string(path.join("uevent")) {
+            if uevent_matches_vid_pid(&uevent, vid, pid) {
+                return true;
+            }
+        }
+        cur = path.parent();
+    }
+    // Also check the unresolved device path's uevent (HID_ID / MODALIAS).
+    if let Ok(uevent) = fs::read_to_string(device.join("uevent")) {
+        if uevent_matches_vid_pid(&uevent, vid, pid) {
+            return true;
+        }
+    }
+    false
+}
+
+fn hex_id_eq(a: &str, b: &str) -> bool {
+    let na = a.trim().trim_start_matches('0');
+    let nb = b.trim().trim_start_matches('0');
+    let na = if na.is_empty() { "0" } else { na };
+    let nb = if nb.is_empty() { "0" } else { nb };
+    na.eq_ignore_ascii_case(nb)
+}
+
+/// Match `PRODUCT=1209/7388/100`, `HID_ID=0003:00001209:00007388`, or short `1209:7388`.
+pub(crate) fn uevent_matches_vid_pid(uevent: &str, vid: &str, pid: &str) -> bool {
+    let u = uevent.to_ascii_lowercase();
+    let vid = vid.to_ascii_lowercase();
+    let pid = pid.to_ascii_lowercase();
+    let vid_nz = vid.trim_start_matches('0');
+    let pid_nz = pid.trim_start_matches('0');
+    let vid_nz = if vid_nz.is_empty() { "0" } else { vid_nz };
+    let pid_nz = if pid_nz.is_empty() { "0" } else { pid_nz };
+
+    if u.contains(&format!("product={vid_nz}/{pid_nz}/"))
+        || u.contains(&format!("product={vid}/{pid}/"))
+    {
+        return true;
+    }
+    // HID_ID uses 8 hex digits padded.
+    let needle = format!(":{vid:0>8}:{pid:0>8}");
+    if u.contains(&needle) {
+        return true;
+    }
+    if u.contains(&format!("{vid}:{pid}")) || u.contains(&format!("{vid_nz}:{pid_nz}")) {
+        return true;
+    }
+    false
 }
 
 fn find_alsa_cards_mentioning_aioc() -> Vec<String> {
@@ -138,7 +179,6 @@ fn find_alsa_cards_mentioning_aioc() -> Vec<String> {
     text.lines()
         .filter(|l| {
             let u = l.to_ascii_uppercase();
-            // G1LRO enumerates as "All-In-One-Cable" / "AllInOneCable", not always "AIOC".
             u.contains("AIOC")
                 || u.contains("ALL-IN-ONE")
                 || u.contains("ALLINONE")
@@ -159,13 +199,87 @@ fn read_trimmed(path: impl AsRef<Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+    use std::os::unix::fs::symlink;
     use tetra_config::bluestation::CfgAioc;
 
     #[test]
     fn probe_does_not_panic_without_device() {
         let snap = probe_aioc(&CfgAioc::default());
         assert_eq!(snap.vid_pid, "1209:7388");
-        // May or may not be present in CI; just ensure struct fills.
         assert!(snap.notes.len() >= 1 || snap.usb_present);
+    }
+
+    #[test]
+    fn uevent_product_slash_form() {
+        let uevent = "DRIVER=cdc_acm\nPRODUCT=1209/7388/100\nTYPE=2/0/0\n";
+        assert!(uevent_matches_vid_pid(uevent, "1209", "7388"));
+        assert!(!uevent_matches_vid_pid(uevent, "0d8c", "000c"));
+    }
+
+    #[test]
+    fn uevent_hid_id_padded() {
+        let uevent = "HID_ID=0003:00001209:00007388\nHID_NAME=AIOC\n";
+        assert!(uevent_matches_vid_pid(uevent, "1209", "7388"));
+    }
+
+    #[test]
+    fn canonicalize_walk_finds_id_vendor() {
+        let root = std::env::temp_dir().join(format!("aioc-probe-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let usb = root.join("usb").join("1-1.2");
+        let iface = usb.join("1-1.2:1.0");
+        let tty_class = root.join("class").join("tty").join("ttyACM0");
+        fs::create_dir_all(&iface).unwrap();
+        fs::create_dir_all(&tty_class).unwrap();
+        fs::write(usb.join("idVendor"), "1209\n").unwrap();
+        fs::write(usb.join("idProduct"), "7388\n").unwrap();
+        // Class device → symlink into interface (like real sysfs).
+        symlink(&iface, tty_class.join("device")).unwrap();
+
+        assert!(usb_ancestor_matches(
+            &tty_class.join("device"),
+            "1209",
+            "7388"
+        ));
+        assert!(!usb_ancestor_matches(
+            &tty_class.join("device"),
+            "0d8c",
+            "000c"
+        ));
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lexical_pop_without_canonicalize_would_miss() {
+        // Document the bug: popping the unresolved "device" path never sees idVendor.
+        let root = std::env::temp_dir().join(format!("aioc-probe-lex-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let usb = root.join("usb").join("1-1.2");
+        let iface = usb.join("1-1.2:1.0");
+        let tty_class = root.join("class").join("tty").join("ttyACM0");
+        fs::create_dir_all(&iface).unwrap();
+        fs::create_dir_all(&tty_class).unwrap();
+        fs::write(usb.join("idVendor"), "1209\n").unwrap();
+        fs::write(usb.join("idProduct"), "7388\n").unwrap();
+        symlink(&iface, tty_class.join("device")).unwrap();
+
+        let device = tty_class.join("device");
+        let mut cur = device.clone();
+        let mut found = false;
+        for _ in 0..8 {
+            let v = read_trimmed(cur.join("idVendor"));
+            if !v.is_empty() {
+                found = true;
+                break;
+            }
+            if !cur.pop() {
+                break;
+            }
+        }
+        assert!(!found, "lexical pop must miss idVendor on symlink device path");
+        assert!(usb_ancestor_matches(&device, "1209", "7388"));
+        let _ = fs::remove_dir_all(&root);
     }
 }
