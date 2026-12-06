@@ -20,6 +20,7 @@ pub fn write_aioc_to_toml(config_path: &str, ov: &AiocRuntimeOverride) -> std::i
          bridge_issi = {}\n\
          bridge_gssi = {}\n\
          hangtime_ms = {}\n\
+         beacon_enabled = {}\n\
          beacon_interval_secs = {}\n\
          beacon_text = \"{}\"\n\
          tail_test_interval_secs = {}\n\
@@ -48,6 +49,7 @@ pub fn write_aioc_to_toml(config_path: &str, ov: &AiocRuntimeOverride) -> std::i
         ov.bridge_issi,
         ov.bridge_gssi,
         ov.hangtime_ms,
+        ov.beacon_enabled,
         ov.beacon_interval_secs,
         ov.beacon_text.replace('"', ""),
         ov.tail_test_interval_secs,

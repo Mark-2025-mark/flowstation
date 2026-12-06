@@ -98,6 +98,7 @@ impl AiocWorker {
                 if session.take().is_some() {
                     info!("AIOC: disabled — session closed");
                 }
+                super::status::set_session_open(false);
                 phase = Phase::Idle;
                 record.clear();
                 preroll.clear();
@@ -114,6 +115,31 @@ impl AiocWorker {
                     ..Default::default()
                 });
                 thread::sleep(Duration::from_millis(500));
+                continue;
+            }
+
+            // UV-5R clone needs exclusive ttyACM — drop session (releases PTT + serial).
+            if super::status::session_hold_requested() {
+                if session.take().is_some() {
+                    info!("AIOC: session paused for codeplug clone (ttyACM released)");
+                }
+                super::status::set_session_open(false);
+                phase = Phase::Idle;
+                record.clear();
+                preroll.clear();
+                play_lead_left = 0;
+                ptt_off_at = None;
+                last_enabled = false;
+                set_status(AiocRuntimeStatus {
+                    running: true,
+                    enabled: true,
+                    mode: aioc.mode.clone(),
+                    state: "paused_clone".into(),
+                    usb_present: probe.usb_present,
+                    note: "AIOC paused — UV-5R codeplug clone in progress".into(),
+                    ..Default::default()
+                });
+                thread::sleep(Duration::from_millis(100));
                 continue;
             }
 
@@ -159,6 +185,7 @@ impl AiocWorker {
                             "AIOC session open"
                         );
                         session = Some(s);
+                        super::status::set_session_open(true);
                         phase = Phase::Idle;
                         record.clear();
                         preroll.clear();
@@ -205,6 +232,7 @@ impl AiocWorker {
                 Err(e) => {
                     warn!("AIOC capture error: {e}");
                     session = None;
+                    super::status::set_session_open(false);
                     thread::sleep(Duration::from_millis(500));
                     continue;
                 }
@@ -212,6 +240,7 @@ impl AiocWorker {
             if samples.is_empty() {
                 warn!("AIOC capture EOF — reopening");
                 session = None;
+                super::status::set_session_open(false);
                 continue;
             }
             let last_rms = audio::rms(&samples);
@@ -396,6 +425,7 @@ impl AiocWorker {
                                     sess.ptt.set_ptt(false);
                                     ptt_off_at = None;
                                     session = None;
+                                    super::status::set_session_open(false);
                                     continue;
                                 }
                                 Ok(false) => {
@@ -458,6 +488,7 @@ impl AiocWorker {
                                 sess.ptt.set_ptt(false);
                                 ptt_off_at = None;
                                 session = None;
+                                super::status::set_session_open(false);
                                 continue;
                             }
                             Ok(false) => {
@@ -477,7 +508,10 @@ impl AiocWorker {
                             }
                             Ok(true) => {}
                         }
-                    } else if Instant::now() >= beacon_deadline && aioc.beacon_interval_secs > 0 {
+                    } else if aioc.beacon_enabled
+                        && aioc.beacon_interval_secs > 0
+                        && Instant::now() >= beacon_deadline
+                    {
                         record = render_morse_pcm(&aioc.beacon_text, SAMPLE_RATE);
                         arm_playback(
                             record.len(),
@@ -499,10 +533,20 @@ impl AiocWorker {
                     } else {
                         phase = Phase::BeaconWait;
                     }
-                    note = format!(
-                        "beacon “{}” every {}s",
-                        aioc.beacon_text, aioc.beacon_interval_secs
-                    );
+                    note = if aioc.beacon_enabled && aioc.beacon_interval_secs > 0 {
+                        format!(
+                            "beacon “{}” every {}s · {}",
+                            aioc.beacon_text,
+                            aioc.beacon_interval_secs,
+                            sess.ptt.backend_label()
+                        )
+                    } else {
+                        format!(
+                            "beacon idle — set beacon_enabled=true (interval={}) · {}",
+                            aioc.beacon_interval_secs,
+                            sess.ptt.backend_label()
+                        )
+                    };
                 }
                 "tail_test" => {
                     match phase {

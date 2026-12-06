@@ -27,5 +27,8 @@ pub mod status;
 pub mod worker;
 
 pub use probe::{AiocDeviceSnapshot, probe_aioc};
-pub use status::{AiocRuntimeStatus, get_status as get_aioc_status};
+pub use status::{
+    AiocRuntimeStatus, get_status as get_aioc_status, release_session_hold, request_session_hold,
+    session_hold_requested, wait_session_released,
+};
 pub use worker::spawn_aioc_worker;

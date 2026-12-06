@@ -899,6 +899,7 @@ voice_service = true
 # usb_vid = "1209"
 # usb_pid = "7388"
 # hangtime_ms = 1000
+# beacon_enabled = false          # REQUIRED opt-in; interval alone never TX
 # beacon_interval_secs = 0
 # beacon_text = "VVV DE FLOW"
 # tail_test_interval_secs = 0     # scheduled repeater cola/tail probe
