@@ -82,8 +82,11 @@ fn find_hidraw_for_vid_pid(vid: &str, pid: &str) -> Vec<PathBuf> {
 }
 
 fn hid_device_matches(device: &Path, vid: &str, pid: &str) -> bool {
-    // Walk up a few levels looking for idVendor/idProduct.
-    let mut cur = device.to_path_buf();
+    // Walk up a few levels looking for idVendor/idProduct. `device` is a sysfs
+    // symlink (e.g. /sys/class/tty/ttyACM0/device -> .../1-1.1.2:1.4); resolve it
+    // first, otherwise popping components walks /sys/class/... and never reaches
+    // the USB device directory that holds idVendor/idProduct.
+    let mut cur = fs::canonicalize(device).unwrap_or_else(|_| device.to_path_buf());
     for _ in 0..8 {
         let v = read_trimmed(cur.join("idVendor"));
         let p = read_trimmed(cur.join("idProduct"));
@@ -102,9 +105,15 @@ fn hid_device_matches(device: &Path, vid: &str, pid: &str) -> bool {
             pid.to_ascii_lowercase()
         );
         // HID_ID uses 8 hex digits; also accept short form in MODALIAS
-        if uevent.to_ascii_lowercase().contains(&format!("{vid}:{pid}"))
-            || uevent.to_ascii_lowercase().contains(&needle)
-        {
+        let lower = uevent.to_ascii_lowercase();
+        if lower.contains(&format!("{vid}:{pid}")) || lower.contains(&needle) {
+            return true;
+        }
+        // USB interface uevent: PRODUCT=1209/7388/100 (lowercase hex, no leading zeros).
+        let v = vid.trim_start_matches('0').to_ascii_lowercase();
+        let p = pid.trim_start_matches('0').to_ascii_lowercase();
+        let product = format!("product={v}/{p}/");
+        if lower.lines().any(|l| l.trim().starts_with(&product)) {
             return true;
         }
     }
@@ -167,5 +176,24 @@ mod tests {
         assert_eq!(snap.vid_pid, "1209:7388");
         // May or may not be present in CI; just ensure struct fills.
         assert!(snap.notes.len() >= 1 || snap.usb_present);
+    }
+}
+
+#[cfg(test)]
+mod hotfix_tests {
+    use super::*;
+
+    #[test]
+    fn usb_interface_uevent_product_matches() {
+        let dir = std::env::temp_dir().join(format!("aioc-probe-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("uevent"),
+            "DEVTYPE=usb_interface\nDRIVER=cdc_acm\nPRODUCT=1209/7388/100\nTYPE=239/2/1\n",
+        )
+        .unwrap();
+        assert!(hid_device_matches(&dir, "1209", "7388"));
+        assert!(!hid_device_matches(&dir, "1209", "7389"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
