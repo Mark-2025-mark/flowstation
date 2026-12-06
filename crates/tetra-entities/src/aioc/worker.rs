@@ -69,6 +69,7 @@ impl AiocWorker {
         let mut beacon_deadline = Instant::now();
         let mut tail_deadline = Instant::now();
         let mut cos_latched = false;
+        let mut rec_peak: f32 = 0.0;
         let mut tx_count: u64 = 0;
         let mut last_enabled = false;
         let mut last_mode = String::new();
@@ -207,7 +208,13 @@ impl AiocWorker {
                 "vox" => vox_open,
                 _ => false,
             };
+            if cos != cos_latched {
+                info!(rms = last_rms, source = %aioc.cos_source, "AIOC VOX/COS {}", if cos { "open" } else { "close" });
+            }
             cos_latched = cos;
+            if cos {
+                rec_peak = rec_peak.max(last_rms);
+            }
 
             let mode = aioc.mode.as_str();
             let mut note = String::new();
@@ -254,6 +261,8 @@ impl AiocWorker {
                             if cos {
                                 record.clear();
                                 record.extend_from_slice(&samples);
+                                rec_peak = last_rms;
+                                info!(mode, "AIOC parrot record start");
                                 phase = Phase::Recording;
                             } else {
                                 phase = Phase::Idle;
@@ -277,6 +286,11 @@ impl AiocWorker {
                                 record.extend_from_slice(&samples);
                                 phase = Phase::Recording;
                             } else if Instant::now() >= hang_deadline {
+                                info!(
+                                    secs = record.len() as f32 / SAMPLE_RATE as f32,
+                                    peak_rms = rec_peak,
+                                    "AIOC parrot record end"
+                                );
                                 if record.len() > SAMPLE_RATE as usize / 5 {
                                     if mode == "bridge"
                                         && aioc.bridge_tetra_local

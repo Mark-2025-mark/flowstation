@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
 
 /// CM108 / AIOC HID output report: GPIO bit commonly used as PTT (GPIO3 / bit2).
 const HID_PTT_BIT: u8 = 0x04;
@@ -14,6 +14,7 @@ const HID_COS_MASK: u8 = 0x02;
 
 pub struct PttCos {
     method: Method,
+    keyed: Option<bool>,
 }
 
 enum Method {
@@ -34,6 +35,7 @@ impl PttCos {
                                 file,
                                 path: path.clone(),
                             },
+                            keyed: None,
                         };
                         s.set_ptt(false);
                         return s;
@@ -53,6 +55,7 @@ impl PttCos {
                             file,
                             path: path.clone(),
                         },
+                        keyed: None,
                     };
                     s.set_ptt(false);
                     return s;
@@ -63,6 +66,7 @@ impl PttCos {
         warn!("AIOC: no PTT device — TX will be silent (audio only if VPTT on firmware)");
         Self {
             method: Method::None,
+            keyed: None,
         }
     }
 
@@ -75,13 +79,22 @@ impl PttCos {
     }
 
     pub fn set_ptt(&mut self, keyed: bool) {
+        if self.keyed != Some(keyed) {
+            info!(keyed, backend = %self.backend_label(), "AIOC PTT {}", if keyed { "ON" } else { "OFF" });
+            self.keyed = Some(keyed);
+        }
         match &mut self.method {
             Method::Hid { file, .. } => {
-                // 2-byte HID set-output report used by CM108 / AIOC (AllStar-compatible).
-                let mut report = [0u8, 0u8];
-                if keyed {
-                    report[1] |= HID_PTT_BIT;
-                }
+                // CM108 / AIOC HID output report (hamlib/direwolf layout):
+                // [report id 0, 0x00, GPIO data, GPIO direction mask, 0x00].
+                // PTT on GPIO3 (bit2): keyed 00 00 04 04 00, unkeyed 00 00 00 04 00.
+                let report = [
+                    0u8,
+                    0u8,
+                    if keyed { HID_PTT_BIT } else { 0u8 },
+                    HID_PTT_BIT,
+                    0u8,
+                ];
                 if let Err(e) = file.write_all(&report) {
                     warn!("AIOC HID PTT write failed: {e}");
                 } else {
