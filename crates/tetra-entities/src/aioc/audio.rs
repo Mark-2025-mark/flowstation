@@ -7,6 +7,30 @@ use tracing::{info, warn};
 
 pub const SAMPLE_RATE: u32 = 8000;
 pub const CHANNELS: u16 = 1;
+/// Silence written after PTT ON before voice, so the RT3S can ramp up TX.
+pub const TX_LEAD_MS: u64 = 300;
+/// Extra PTT hold after the last voice sample should have left the speaker.
+pub const TX_TAIL_MS: u64 = 300;
+/// aplay/plughw typical default buffer-time (µs/1000). We cannot query ALSA delay
+/// through the aplay pipe, so the PTT hold assumes this drain time.
+pub const APLAY_BUFFER_MS: u64 = 500;
+/// Audio kept while idle and prepended when VOX opens, so the start of a word
+/// that was still below VOX_ON is not lost.
+pub const PREROLL_MS: u64 = 300;
+
+pub fn samples_for_ms(ms: u64) -> usize {
+    (SAMPLE_RATE as u64 * ms / 1000) as usize
+}
+
+pub fn duration_ms(samples: usize) -> u64 {
+    (samples as u64 * 1000) / SAMPLE_RATE as u64
+}
+
+/// How long to hold PTT from the moment it is keyed: lead-in + PCM duration
+/// + aplay/ALSA buffer drain + tail margin. Do not release when write() returns.
+pub fn ptt_hold_ms(pcm_samples: usize) -> u64 {
+    TX_LEAD_MS + duration_ms(pcm_samples) + APLAY_BUFFER_MS + TX_TAIL_MS
+}
 
 pub struct Capture {
     child: Child,
@@ -80,6 +104,11 @@ impl Playback {
             &SAMPLE_RATE.to_string(),
             "-c",
             &CHANNELS.to_string(),
+            // Known buffer so ptt_hold_ms() can account for drain without snd_pcm_delay.
+            "--buffer-time",
+            "500000",
+            "--period-time",
+            "40000",
             "-D",
             device,
         ])
@@ -199,5 +228,18 @@ mod tests {
     #[test]
     fn no_guess_default_card() {
         assert_eq!(resolve_alsa_device("", &[" 0 [Headphones]".into()]), None);
+    }
+
+    #[test]
+    fn ptt_hold_covers_lead_audio_buffer_and_tail() {
+        // 1 s of PCM → 300 + 1000 + 500 + 300
+        assert_eq!(ptt_hold_ms(SAMPLE_RATE as usize), 2100);
+        assert_eq!(samples_for_ms(300), 2400);
+        assert_eq!(duration_ms(8000), 1000);
+        // Live bug: 1.49 s record was keyed only ~1.13 s. Hold must exceed the PCM.
+        let rec = (1.49 * SAMPLE_RATE as f32).round() as usize;
+        let hold = ptt_hold_ms(rec);
+        assert!(hold > duration_ms(rec));
+        assert_eq!(hold, 300 + duration_ms(rec) + 500 + 300);
     }
 }

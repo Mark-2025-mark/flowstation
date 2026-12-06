@@ -74,6 +74,11 @@ impl AiocWorker {
         let mut phase = Phase::Idle;
         let mut record: Vec<i16> = Vec::new();
         let mut play_pos: usize = 0;
+        let mut play_lead_left: usize = 0;
+        let mut ptt_off_at: Option<Instant> = None;
+        let mut play_record_secs: f32 = 0.0;
+        let mut play_hold_secs: f32 = 0.0;
+        let mut preroll: Vec<i16> = Vec::new();
         let mut hang_deadline = Instant::now();
         let mut beacon_deadline = Instant::now();
         let mut tail_deadline = Instant::now();
@@ -95,6 +100,9 @@ impl AiocWorker {
                 }
                 phase = Phase::Idle;
                 record.clear();
+                preroll.clear();
+                play_lead_left = 0;
+                ptt_off_at = None;
                 last_enabled = false;
                 set_status(AiocRuntimeStatus {
                     running: true,
@@ -153,7 +161,10 @@ impl AiocWorker {
                         session = Some(s);
                         phase = Phase::Idle;
                         record.clear();
+                        preroll.clear();
                         play_pos = 0;
+                        play_lead_left = 0;
+                        ptt_off_at = None;
                         beacon_deadline = Instant::now()
                             + Duration::from_secs(aioc.beacon_interval_secs.max(1) as u64);
                         if aioc.mode == "tail_test" && aioc.tail_test_interval_secs > 0 {
@@ -243,6 +254,17 @@ impl AiocWorker {
                 rec_peak = rec_peak.max(last_rms);
             }
 
+            // Keep a short ring of pre-VOX audio so a raised open threshold does
+            // not clip the first syllable. Only fill while truly idle.
+            if matches!(phase, Phase::Idle | Phase::BeaconWait) && !cos && !gated {
+                preroll.extend_from_slice(&samples);
+                let max = audio::samples_for_ms(audio::PREROLL_MS);
+                if preroll.len() > max {
+                    let drain = preroll.len() - max;
+                    preroll.drain(..drain);
+                }
+            }
+
             let mode = aioc.mode.as_str();
             let mut note = String::new();
             let mut ptt_keyed = false;
@@ -289,8 +311,10 @@ impl AiocWorker {
                         Phase::Idle | Phase::BeaconWait | Phase::TailTx | Phase::TailListen => {
                             if cos {
                                 record.clear();
+                                record.extend_from_slice(&preroll);
                                 record.extend_from_slice(&samples);
-                                rec_peak = last_rms;
+                                preroll.clear();
+                                rec_peak = last_rms.max(audio::rms(&record));
                                 info!(mode, "AIOC parrot record start");
                                 phase = Phase::Recording;
                             } else {
@@ -330,7 +354,19 @@ impl AiocWorker {
                                     {
                                         super::bridge::push_ul_pcm(&record);
                                     }
-                                    play_pos = 0;
+                                    arm_playback(
+                                        record.len(),
+                                        &mut play_pos,
+                                        &mut play_lead_left,
+                                        &mut ptt_off_at,
+                                        &mut play_record_secs,
+                                        &mut play_hold_secs,
+                                    );
+                                    info!(
+                                        record_secs = play_record_secs,
+                                        hold_secs = play_hold_secs,
+                                        "AIOC PTT ON"
+                                    );
                                     sess.ptt.set_ptt(true);
                                     ptt_keyed = true;
                                     phase = Phase::Playing;
@@ -348,22 +384,34 @@ impl AiocWorker {
                         }
                         Phase::Playing => {
                             ptt_keyed = true;
-                            let end = (play_pos + CHUNK).min(record.len());
-                            if play_pos < end {
-                                if let Err(e) = sess.playback.write_samples(&record[play_pos..end]) {
+                            match drive_playback(
+                                &mut sess.playback,
+                                &record,
+                                &mut play_pos,
+                                &mut play_lead_left,
+                                ptt_off_at,
+                            ) {
+                                Err(e) => {
                                     warn!("AIOC playback: {e}");
                                     sess.ptt.set_ptt(false);
+                                    ptt_off_at = None;
                                     session = None;
                                     continue;
                                 }
-                                play_pos = end;
-                            }
-                            if play_pos >= record.len() {
-                                let _ = sess.playback.write_samples(&vec![0i16; CHUNK]);
-                                sess.ptt.set_ptt(false);
-                                ptt_keyed = false;
-                                record.clear();
-                                phase = Phase::Idle;
+                                Ok(false) => {
+                                    info!(
+                                        record_secs = play_record_secs,
+                                        hold_secs = play_hold_secs,
+                                        "AIOC PTT OFF"
+                                    );
+                                    sess.ptt.set_ptt(false);
+                                    ptt_keyed = false;
+                                    record.clear();
+                                    ptt_off_at = None;
+                                    play_lead_left = 0;
+                                    phase = Phase::Idle;
+                                }
+                                Ok(true) => {}
                             }
                         }
                     }
@@ -398,22 +446,52 @@ impl AiocWorker {
                 "beacon" => {
                     if phase == Phase::Playing {
                         ptt_keyed = true;
-                        let end = (play_pos + CHUNK).min(record.len());
-                        if play_pos < end {
-                            let _ = sess.playback.write_samples(&record[play_pos..end]);
-                            play_pos = end;
-                        }
-                        if play_pos >= record.len() {
-                            sess.ptt.set_ptt(false);
-                            ptt_keyed = false;
-                            record.clear();
-                            phase = Phase::BeaconWait;
-                            let iv = aioc.beacon_interval_secs.max(10) as u64;
-                            beacon_deadline = Instant::now() + Duration::from_secs(iv);
+                        match drive_playback(
+                            &mut sess.playback,
+                            &record,
+                            &mut play_pos,
+                            &mut play_lead_left,
+                            ptt_off_at,
+                        ) {
+                            Err(e) => {
+                                warn!("AIOC playback: {e}");
+                                sess.ptt.set_ptt(false);
+                                ptt_off_at = None;
+                                session = None;
+                                continue;
+                            }
+                            Ok(false) => {
+                                info!(
+                                    record_secs = play_record_secs,
+                                    hold_secs = play_hold_secs,
+                                    "AIOC PTT OFF"
+                                );
+                                sess.ptt.set_ptt(false);
+                                ptt_keyed = false;
+                                record.clear();
+                                ptt_off_at = None;
+                                play_lead_left = 0;
+                                phase = Phase::BeaconWait;
+                                let iv = aioc.beacon_interval_secs.max(10) as u64;
+                                beacon_deadline = Instant::now() + Duration::from_secs(iv);
+                            }
+                            Ok(true) => {}
                         }
                     } else if Instant::now() >= beacon_deadline && aioc.beacon_interval_secs > 0 {
                         record = render_morse_pcm(&aioc.beacon_text, SAMPLE_RATE);
-                        play_pos = 0;
+                        arm_playback(
+                            record.len(),
+                            &mut play_pos,
+                            &mut play_lead_left,
+                            &mut ptt_off_at,
+                            &mut play_record_secs,
+                            &mut play_hold_secs,
+                        );
+                        info!(
+                            record_secs = play_record_secs,
+                            hold_secs = play_hold_secs,
+                            "AIOC PTT ON"
+                        );
                         sess.ptt.set_ptt(true);
                         ptt_keyed = true;
                         phase = Phase::Playing;
@@ -507,6 +585,50 @@ fn record_acceptable(secs: f32, peak_rms: f32) -> bool {
     secs >= MIN_RECORD_SECS && peak_rms >= MIN_PEAK_RMS
 }
 
+fn arm_playback(
+    record_len: usize,
+    play_pos: &mut usize,
+    play_lead_left: &mut usize,
+    ptt_off_at: &mut Option<Instant>,
+    play_record_secs: &mut f32,
+    play_hold_secs: &mut f32,
+) {
+    *play_pos = 0;
+    *play_lead_left = audio::samples_for_ms(audio::TX_LEAD_MS);
+    let hold_ms = audio::ptt_hold_ms(record_len);
+    *ptt_off_at = Some(Instant::now() + Duration::from_millis(hold_ms));
+    *play_record_secs = record_len as f32 / SAMPLE_RATE as f32;
+    *play_hold_secs = hold_ms as f32 / 1000.0;
+}
+
+/// Write lead-in silence, then PCM, then hold until `ptt_off_at`.
+/// `Ok(true)` = still playing, `Ok(false)` = PTT may be released.
+fn drive_playback(
+    playback: &mut Playback,
+    record: &[i16],
+    play_pos: &mut usize,
+    play_lead_left: &mut usize,
+    ptt_off_at: Option<Instant>,
+) -> Result<bool, String> {
+    if *play_lead_left > 0 {
+        let n = (*play_lead_left).min(CHUNK);
+        playback
+            .write_samples(&vec![0i16; n])
+            .map_err(|e| e.to_string())?;
+        *play_lead_left -= n;
+        return Ok(true);
+    }
+    if *play_pos < record.len() {
+        let end = (*play_pos + CHUNK).min(record.len());
+        playback
+            .write_samples(&record[*play_pos..end])
+            .map_err(|e| e.to_string())?;
+        *play_pos = end;
+        return Ok(true);
+    }
+    Ok(ptt_off_at.map(|t| Instant::now() < t).unwrap_or(false))
+}
+
 fn phase_name(p: Phase) -> &'static str {
     match p {
         Phase::Idle => "idle",
@@ -566,5 +688,19 @@ mod gating_tests {
         assert!(!record_acceptable(0.79, 0.66)); // too short
         assert!(!record_acceptable(2.0, 0.049)); // too weak
         assert!(record_acceptable(0.8, 0.05));
+    }
+
+    #[test]
+    fn playback_hold_is_longer_than_the_recording() {
+        let rec = (1.49 * SAMPLE_RATE as f32).round() as usize;
+        let hold = audio::ptt_hold_ms(rec);
+        // The 21:38 first TX was shorter than the recording; this must not happen.
+        assert!(hold as f32 / 1000.0 > 1.49);
+        assert_eq!(
+            hold,
+            audio::TX_LEAD_MS + audio::duration_ms(rec) + audio::APLAY_BUFFER_MS + audio::TX_TAIL_MS
+        );
+        assert_eq!(audio::samples_for_ms(audio::PREROLL_MS), 2400);
+        assert_eq!(audio::samples_for_ms(audio::TX_LEAD_MS), 2400);
     }
 }
