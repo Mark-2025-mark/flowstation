@@ -5,12 +5,14 @@
 #   FLOW_DIR=/root/flowstation
 #   FEATURES=asterisk          # default: asterisk (SIP + ACELP bridge codec)
 #   JOBS=1                     # cargo parallel jobs (Pi: keep 1)
-#   SKIP_SWAP=1                # do not ensure 2G swap
+#   SKIP_SWAP=1                # do not ensure extra swapfile
+#   SWAP_GIB=3                 # extra /swapfile size in GiB (zram alone is not enough)
 set -euo pipefail
 
 FLOW_DIR="${FLOW_DIR:-/root/flowstation}"
 FEATURES="${FEATURES:-asterisk}"
 JOBS="${JOBS:-1}"
+SWAP_GIB="${SWAP_GIB:-3}"
 
 if [[ ! -d "$FLOW_DIR/.git" ]]; then
   echo "No git repo at $FLOW_DIR — set FLOW_DIR" >&2
@@ -19,16 +21,31 @@ fi
 
 cd "$FLOW_DIR"
 
-echo "==> Ensure swap (~2G) for low-RAM cargo link"
+echo "==> Ensure extra swap (~${SWAP_GIB}G file) — zram alone OOMs rustc on 1GB Pi"
 if [[ "${SKIP_SWAP:-0}" != "1" ]]; then
-  if ! swapon --show | grep -q .; then
-    if [[ ! -f /swapfile ]]; then
-      fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
-      chmod 600 /swapfile
-      mkswap /swapfile
+  # Previous script bailed out when zram was already on; release builds still
+  # need a real disk swapfile (tetra-entities opt-level=3 ≈ 2–3G peak).
+  need_bytes=$((SWAP_GIB * 1024 * 1024 * 1024))
+  have_file=0
+  if [[ -f /swapfile ]]; then
+    have_file=$(stat -c%s /swapfile 2>/dev/null || echo 0)
+  fi
+  if [[ "$have_file" -lt "$need_bytes" ]]; then
+    echo "creating /swapfile (${SWAP_GIB}G)…"
+    swapoff /swapfile 2>/dev/null || true
+    rm -f /swapfile
+    if ! fallocate -l "${SWAP_GIB}G" /swapfile 2>/dev/null; then
+      dd if=/dev/zero of=/swapfile bs=1M count=$((SWAP_GIB * 1024)) status=progress
     fi
+    chmod 600 /swapfile
+    mkswap /swapfile
+  fi
+  if ! swapon --show | grep -q '/swapfile'; then
     swapon /swapfile || true
   fi
+  # Free page cache before the heavy rustc pass
+  sync
+  echo 3 >/proc/sys/vm/drop_caches 2>/dev/null || true
   swapon --show || true
   free -h || true
 fi
@@ -76,20 +93,52 @@ echo "using $(command -v cargo) — $(cargo --version)"
 
 echo "==> cargo build --release -j${JOBS} --features ${FEATURES}"
 export CARGO_BUILD_JOBS="$JOBS"
-# Cap linker parallelism on tiny Pis
 export CARGO_NET_GIT_FETCH_WITH_CLI=true
-cargo build --release -j"$JOBS" --features "$FEATURES"
+# Peak-RAM knobs for 1GB Pi (SIGKILL/OOM otherwise)
+export CARGO_INCREMENTAL=0
+export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+export CARGO_PROFILE_RELEASE_LTO=false
+export CARGO_PROFILE_RELEASE_DEBUG=0
 
-echo "==> restart service"
-if systemctl list-unit-files | grep -q '^flowstation'; then
-  systemctl restart flowstation
-  systemctl --no-pager -l status flowstation || true
-elif systemctl list-unit-files | grep -q '^tetra\.service'; then
-  systemctl restart tetra
-  systemctl --no-pager -l status tetra || true
-else
-  echo "No flowstation/tetra systemd unit found — start your binary manually from target/release/"
+set +e
+cargo build --release -j"$JOBS" --features "$FEATURES"
+build_rc=$?
+set -e
+if [[ $build_rc -ne 0 ]]; then
+  echo "cargo failed (rc=$build_rc). If you saw SIGKILL, the Pi ran out of RAM:" >&2
+  echo "  free -h; dmesg | tail -30 | grep -i -E 'kill|oom'" >&2
+  echo "Retry after:  SWAP_GIB=4 sudo -E bash contrib/aioc/install-flowstation-pi.sh" >&2
+  exit "$build_rc"
 fi
 
-echo "==> done. Dashboard: AIOC Walkie (RF control + firmware + bridge), Codeplug Convert."
+echo "==> restart service"
+restarted=0
+for unit in flowstation tetra bluestation-bs miurastation; do
+  if systemctl list-unit-files --type=service 2>/dev/null | grep -qE "^${unit}\\.service"; then
+    systemctl restart "$unit"
+    systemctl --no-pager -l status "$unit" || true
+    restarted=1
+    break
+  fi
+done
+if [[ $restarted -eq 0 ]]; then
+  # Active unit under another name?
+  if systemctl is-active --quiet bluestation-bs 2>/dev/null; then
+    systemctl restart bluestation-bs
+    restarted=1
+  elif systemctl is-active --quiet tetra 2>/dev/null; then
+    systemctl restart tetra
+    restarted=1
+  fi
+fi
+if [[ $restarted -eq 0 ]]; then
+  BIN="$FLOW_DIR/target/release/bluestation-bs"
+  echo "No flowstation/tetra/bluestation-bs systemd unit found."
+  echo "Binary: $BIN"
+  echo "Start example:"
+  echo "  $BIN $FLOW_DIR/config.toml"
+  echo "Or install unit: cp contrib/systemd/bluestation-bs.service /etc/systemd/system/tetra.service"
+fi
+
+echo "==> done. Dashboard: AIOC Walkie (presets + live RMS), Codeplug Convert."
 echo "    Bridge ACELP needs this asterisk build + an active local group call (bridge_gssi)."
