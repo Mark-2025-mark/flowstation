@@ -244,10 +244,8 @@ impl AiocWorker {
                         let dl = super::bridge::take_dl_pcm(CHUNK);
                         if dl.len() >= CHUNK / 4 {
                             sess.ptt.set_ptt(true);
-                            ptt_keyed = true;
                             let _ = sess.playback.write_samples(&dl);
                             sess.ptt.set_ptt(false);
-                            ptt_keyed = false;
                             tx_count = tx_count.saturating_add(1);
                         }
                     }
