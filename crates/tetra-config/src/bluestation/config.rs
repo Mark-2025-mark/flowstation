@@ -445,6 +445,7 @@ impl SharedConfig {
             base.bridge_issi = o.bridge_issi;
             base.bridge_gssi = o.bridge_gssi;
             base.hangtime_ms = o.hangtime_ms;
+            base.beacon_enabled = o.beacon_enabled;
             base.beacon_interval_secs = o.beacon_interval_secs;
             base.beacon_text = o.beacon_text.clone();
             base.tail_test_interval_secs = o.tail_test_interval_secs;

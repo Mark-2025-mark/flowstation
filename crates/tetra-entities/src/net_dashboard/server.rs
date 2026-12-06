@@ -3993,6 +3993,7 @@ fn serve_aioc_get(stream: TcpStream, shared_config: &Option<tetra_config::bluest
     body.insert("bridge_issi".into(), aioc.bridge_issi.into());
     body.insert("bridge_gssi".into(), aioc.bridge_gssi.into());
     body.insert("hangtime_ms".into(), aioc.hangtime_ms.into());
+    body.insert("beacon_enabled".into(), aioc.beacon_enabled.into());
     body.insert("beacon_interval_secs".into(), aioc.beacon_interval_secs.into());
     body.insert("beacon_text".into(), aioc.beacon_text.into());
     body.insert("tail_test_interval_secs".into(), aioc.tail_test_interval_secs.into());
@@ -4077,6 +4078,7 @@ fn serve_aioc_post(
     dto.usb_vid = cur.usb_vid.clone();
     dto.usb_pid = cur.usb_pid.clone();
     dto.hangtime_ms = as_u32("hangtime_ms", cur.hangtime_ms);
+    dto.beacon_enabled = as_bool("beacon_enabled", cur.beacon_enabled);
     dto.beacon_interval_secs = as_u32("beacon_interval_secs", cur.beacon_interval_secs);
     dto.beacon_text = as_str("beacon_text", &cur.beacon_text);
     dto.tail_test_interval_secs = as_u32("tail_test_interval_secs", cur.tail_test_interval_secs);
@@ -4146,6 +4148,7 @@ fn serve_aioc_post(
         bridge_issi: patched.bridge_issi,
         bridge_gssi: patched.bridge_gssi,
         hangtime_ms: patched.hangtime_ms,
+        beacon_enabled: patched.beacon_enabled,
         beacon_interval_secs: patched.beacon_interval_secs,
         beacon_text: patched.beacon_text.clone(),
         tail_test_interval_secs: patched.tail_test_interval_secs,
@@ -4195,6 +4198,7 @@ fn serve_aioc_post(
         "rf_stock_firmware_path": ov.rf_stock_firmware_path,
         "rf_backup_dir": ov.rf_backup_dir,
         "hangtime_ms": ov.hangtime_ms,
+        "beacon_enabled": ov.beacon_enabled,
         "beacon_interval_secs": ov.beacon_interval_secs,
         "audio_runtime": "alsa-arecord-aplay",
         "note": "Saved. Worker picks up settings live — plug AIOC and use parrot/beacon/tail_test/bridge."

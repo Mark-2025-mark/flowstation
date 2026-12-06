@@ -180,6 +180,55 @@ pub fn list_from_path(path: &str) -> Result<(Vec<Uv5rChannel>, usize), String> {
     Ok((ch, n))
 }
 
+fn clone_script() -> &'static str {
+    let script = "/root/flowstation/contrib/aioc/uv5r_clone.sh";
+    let alt = "contrib/aioc/uv5r_clone.sh";
+    if Path::new(script).exists() {
+        script
+    } else {
+        alt
+    }
+}
+
+/// Pause AIOC worker (release ttyACM/PTT), run clone, then resume.
+fn run_clone_with_hold(op: &str, tty: &str, image_path: &str) -> Result<String, String> {
+    use crate::aioc::status::{
+        release_session_hold, request_session_hold, wait_session_released,
+    };
+    request_session_hold();
+    if !wait_session_released(std::time::Duration::from_secs(8)) {
+        release_session_hold();
+        return Err(
+            "AIOC worker still holds /dev/ttyACM — clone aborted to avoid bricking the UV-5R"
+                .into(),
+        );
+    }
+    // Brief settle so the kernel releases the ACM exclusive lock.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let out = std::process::Command::new("bash")
+        .args([clone_script(), op, tty, image_path])
+        .output();
+    release_session_hold();
+    match out {
+        Ok(o) if o.status.success() => {
+            let msg = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            Ok(if msg.is_empty() {
+                format!("{op} OK")
+            } else {
+                msg
+            })
+        }
+        Ok(o) => {
+            let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+            let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            Err(if err.is_empty() { out } else { err })
+        }
+        Err(e) => Err(format!(
+            "Clone helper missing — upload a CHIRP .img or install contrib/aioc/uv5r_clone.sh ({e})"
+        )),
+    }
+}
+
 /// Mark job + note that live clone needs cable + radio power-cycle protocol.
 /// Actual serial clone is delegated to `contrib/aioc/uv5r_clone.sh` when present.
 pub fn start_clone_read(image_path: &str, tty: &str) -> CodeplugJobStatus {
@@ -188,59 +237,35 @@ pub fn start_clone_read(image_path: &str, tty: &str) -> CodeplugJobStatus {
     set_job(CodeplugJobStatus {
         busy: true,
         phase: "read".into(),
-        message: format!("Reading UV-5R via {tty} (radio busy; do not unplug)…"),
+        message: format!("Pausing AIOC, then reading UV-5R via {tty}…"),
         image_path: image_path.clone(),
         ..Default::default()
     });
     std::thread::Builder::new()
         .name("uv5r-clone-read".into())
-        .spawn(move || {
-            let script = "/root/flowstation/contrib/aioc/uv5r_clone.sh";
-            let alt = "contrib/aioc/uv5r_clone.sh";
-            let cmd = if Path::new(script).exists() {
-                script
-            } else {
-                alt
-            };
-            let out = std::process::Command::new("bash")
-                .args([cmd, "read", &tty, &image_path])
-                .output();
-            match out {
-                Ok(o) if o.status.success() => {
-                    let n = list_from_path(&image_path)
-                        .map(|(_, n)| n)
-                        .unwrap_or(0);
-                    set_job(CodeplugJobStatus {
-                        busy: false,
-                        phase: "idle".into(),
-                        message: format!("Read OK — {n} channels with frequencies"),
-                        image_path,
-                        channel_count: n,
-                        last_error: String::new(),
-                    });
-                }
-                Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                    let err2 = String::from_utf8_lossy(&o.stdout).trim().to_string();
-                    set_job(CodeplugJobStatus {
-                        busy: false,
-                        phase: "error".into(),
-                        message: "Clone read failed".into(),
-                        image_path,
-                        last_error: if err.is_empty() { err2 } else { err },
-                        ..Default::default()
-                    });
-                }
-                Err(e) => {
-                    set_job(CodeplugJobStatus {
-                        busy: false,
-                        phase: "error".into(),
-                        message: "Clone helper missing — upload a CHIRP .img or install contrib/aioc/uv5r_clone.sh".into(),
-                        image_path,
-                        last_error: e.to_string(),
-                        ..Default::default()
-                    });
-                }
+        .spawn(move || match run_clone_with_hold("read", &tty, &image_path) {
+            Ok(_) => {
+                let n = list_from_path(&image_path)
+                    .map(|(_, n)| n)
+                    .unwrap_or(0);
+                set_job(CodeplugJobStatus {
+                    busy: false,
+                    phase: "idle".into(),
+                    message: format!("Read OK — {n} channels with frequencies"),
+                    image_path,
+                    channel_count: n,
+                    last_error: String::new(),
+                });
+            }
+            Err(err) => {
+                set_job(CodeplugJobStatus {
+                    busy: false,
+                    phase: "error".into(),
+                    message: "Clone read failed".into(),
+                    image_path,
+                    last_error: err,
+                    ..Default::default()
+                });
             }
         })
         .ok();
@@ -254,56 +279,33 @@ pub fn start_clone_write(image_path: &str, tty: &str) -> CodeplugJobStatus {
         busy: true,
         phase: "write".into(),
         message: format!(
-            "Writing UV-5R via {tty} — radio will reboot and is offline for several seconds"
+            "Pausing AIOC, then writing UV-5R via {tty} — radio will reboot"
         ),
         image_path: image_path.clone(),
         ..Default::default()
     });
     std::thread::Builder::new()
         .name("uv5r-clone-write".into())
-        .spawn(move || {
-            let script = "/root/flowstation/contrib/aioc/uv5r_clone.sh";
-            let alt = "contrib/aioc/uv5r_clone.sh";
-            let cmd = if Path::new(script).exists() {
-                script
-            } else {
-                alt
-            };
-            let out = std::process::Command::new("bash")
-                .args([cmd, "write", &tty, &image_path])
-                .output();
-            match out {
-                Ok(o) if o.status.success() => {
-                    set_job(CodeplugJobStatus {
-                        busy: false,
-                        phase: "idle".into(),
-                        message: "Write OK — radio rebooted; re-select channel if needed".into(),
-                        image_path,
-                        last_error: String::new(),
-                        ..Default::default()
-                    });
-                }
-                Ok(o) => {
-                    let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
-                    set_job(CodeplugJobStatus {
-                        busy: false,
-                        phase: "error".into(),
-                        message: "Clone write failed".into(),
-                        image_path,
-                        last_error: err,
-                        ..Default::default()
-                    });
-                }
-                Err(e) => {
-                    set_job(CodeplugJobStatus {
-                        busy: false,
-                        phase: "error".into(),
-                        message: "Clone helper missing".into(),
-                        image_path,
-                        last_error: e.to_string(),
-                        ..Default::default()
-                    });
-                }
+        .spawn(move || match run_clone_with_hold("write", &tty, &image_path) {
+            Ok(_) => {
+                set_job(CodeplugJobStatus {
+                    busy: false,
+                    phase: "idle".into(),
+                    message: "Write OK — radio rebooted; re-select channel if needed".into(),
+                    image_path,
+                    last_error: String::new(),
+                    ..Default::default()
+                });
+            }
+            Err(err) => {
+                set_job(CodeplugJobStatus {
+                    busy: false,
+                    phase: "error".into(),
+                    message: "Clone write failed".into(),
+                    image_path,
+                    last_error: err,
+                    ..Default::default()
+                });
             }
         })
         .ok();

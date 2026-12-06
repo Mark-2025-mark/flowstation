@@ -2,7 +2,11 @@
 //!
 //! ## What is possible
 //! Detect USB bootloader (STM DFU `0483:DF11`), keep stock `.bin` + backup dir,
-//! and drive `rfoundry` when installed (`backup` / `flash` / restore stock).
+//! and drive `rfoundry flash` when installed.
+//!
+//! ## Backup / stock restore
+//! `rfoundry` 0.1.0 has **no** backup/restore CLI — only flash/probe/detect/key/merge/download.
+//! Dashboard backup/restore buttons point users to https://radiofoundry.org web installer.
 //!
 //! ## What AIOC cannot do
 //! The speaker-mic AIOC (audio + HID PTT/COS + ttyACM for CHIRP/CPS) does **not**
@@ -236,16 +240,41 @@ fn spawn_action(action: &str, stock: &str, backup_dir: &str) -> FirmwareJobStatu
     job_status()
 }
 
-pub fn start_backup(stock: &str, backup_dir: &str) -> FirmwareJobStatus {
-    spawn_action("backup", stock, backup_dir)
+pub fn start_backup(_stock: &str, _backup_dir: &str) -> FirmwareJobStatus {
+    let msg = "rfoundry 0.1.0 has no backup command. Use https://radiofoundry.org \
+               web installer → Backup (DFU: PTT+SK1 at power-on on the radio USB cable, not AIOC).";
+    set_job(FirmwareJobStatus {
+        busy: false,
+        phase: "error".into(),
+        message: "Backup not available via CLI".into(),
+        last_action: "backup".into(),
+        last_error: msg.into(),
+    });
+    job_status()
 }
 
 pub fn start_install_radiofoundry(stock: &str, backup_dir: &str) -> FirmwareJobStatus {
     spawn_action("install_rf", stock, backup_dir)
 }
 
-pub fn start_restore_stock(stock: &str, backup_dir: &str) -> FirmwareJobStatus {
-    spawn_action("restore_stock", stock, backup_dir)
+pub fn start_restore_stock(stock: &str, _backup_dir: &str) -> FirmwareJobStatus {
+    let hint = if stock.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" Keep stock file ready: {stock}.")
+    };
+    let msg = format!(
+        "rfoundry 0.1.0 has no restore command. Use https://radiofoundry.org \
+         web installer → Restore original firmware (DFU: PTT+SK1).{hint}"
+    );
+    set_job(FirmwareJobStatus {
+        busy: false,
+        phase: "error".into(),
+        message: "Stock restore not available via CLI".into(),
+        last_action: "restore_stock".into(),
+        last_error: msg,
+    });
+    job_status()
 }
 
 #[cfg(test)]

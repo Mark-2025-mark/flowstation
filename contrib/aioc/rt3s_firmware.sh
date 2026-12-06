@@ -4,6 +4,9 @@
 #
 # DFU: hold PTT + SK1 while powering on; USB 0483:DF11 on the radio cable.
 # AIOC speaker-mic cannot enter HT DFU.
+#
+# rfoundry 0.1.0 only exposes: flash, probe, detect, key, merge, download.
+# There is NO backup/restore subcommand — use the web installer for those.
 set -euo pipefail
 
 OP="${1:-}"
@@ -21,22 +24,9 @@ have_rfoundry() { command -v rfoundry >/dev/null 2>&1; }
 
 case "$OP" in
   backup)
-    if ! have_rfoundry; then
-      echo "rfoundry not installed. Use https://radiofoundry.org web installer Backup, or install the rfoundry kit." >&2
-      exit 1
-    fi
-    # Best-effort: CLI flags evolve; try common forms then fail with hint.
-    STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-    OUT="$BAK_DIR/rt3s_Backup_${STAMP}.zip"
-    if rfoundry backup --output "$OUT" 2>/tmp/rt3s-rf.err; then
-      echo "Backup written: $OUT"
-      exit 0
-    fi
-    if rfoundry backup "$OUT" 2>>/tmp/rt3s-rf.err; then
-      echo "Backup written: $OUT"
-      exit 0
-    fi
-    echo "rfoundry backup failed. See radiofoundry.org installing docs. $(tr '\n' ' ' </tmp/rt3s-rf.err)" >&2
+    echo "rfoundry 0.1.0 has no 'backup' command (only flash/probe/detect/key/merge/download)." >&2
+    echo "Use the RadioFoundry web installer Backup at https://radiofoundry.org" >&2
+    echo "with the radio in DFU (PTT+SK1 at power-on, cable 0483:DF11 — not AIOC)." >&2
     exit 1
     ;;
   install_rf)
@@ -48,7 +38,6 @@ case "$OP" in
       echo "rfoundry not installed. Prefer radiofoundry.org web installer → Install (PTT+SK1 DFU)." >&2
       exit 1
     fi
-    # Put radio in DFU first (0483:DF11).
     if rfoundry flash --release latest --stock "$STOCK" 2>/tmp/rt3s-rf.err; then
       echo "RadioFoundry flash OK (stock used for codec/key)"
       exit 0
@@ -61,23 +50,12 @@ case "$OP" in
     exit 1
     ;;
   restore_stock)
-    if [[ -z "$STOCK" || ! -f "$STOCK" ]]; then
-      echo "Need stock .bin to restore original firmware" >&2
-      exit 1
+    echo "rfoundry 0.1.0 has no 'restore' command." >&2
+    echo "Restore original firmware via https://radiofoundry.org web installer" >&2
+    echo "(DFU: PTT+SK1 at power-on on the radio USB cable, not AIOC)." >&2
+    if [[ -n "$STOCK" && -f "$STOCK" ]]; then
+      echo "Keep your stock file ready: $STOCK" >&2
     fi
-    if ! have_rfoundry; then
-      echo "rfoundry not installed. Use web installer Restore → original firmware with your stock file." >&2
-      exit 1
-    fi
-    if rfoundry restore --stock "$STOCK" 2>/tmp/rt3s-rf.err; then
-      echo "Stock restore started/OK"
-      exit 0
-    fi
-    if rfoundry flash --stock-only "$STOCK" 2>>/tmp/rt3s-rf.err; then
-      echo "Stock restore via flash --stock-only"
-      exit 0
-    fi
-    echo "Restore failed. Keep DFU cable connected (PTT+SK1). $(tr '\n' ' ' </tmp/rt3s-rf.err)" >&2
     exit 1
     ;;
   *)

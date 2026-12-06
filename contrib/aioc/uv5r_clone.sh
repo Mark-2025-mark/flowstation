@@ -18,25 +18,35 @@ if [[ ! -e "$TTY" ]]; then
   exit 1
 fi
 
-# Prefer chirp's Python module (chirp-daily / chirp next).
+# Prefer chirp-next (uv5r) with fallback to legacy baofeng_uv5r.
 python3 - <<PY
 import sys
 op, tty, img = "$OP", "$TTY", "$IMG"
+Radio = None
+err = None
 try:
     from chirp import directory
-    from chirp.drivers import baofeng_uv5r
+    try:
+        from chirp.drivers import uv5r as uv5r_mod
+        Radio = getattr(uv5r_mod, "BaofengUV5R", None) or getattr(uv5r_mod, "UV5R", None)
+    except Exception as e1:
+        err = e1
+        from chirp.drivers import baofeng_uv5r as uv5r_mod
+        Radio = getattr(uv5r_mod, "BaofengUV5R", None) or getattr(uv5r_mod, "UV5R", None)
 except Exception as e:
-    print("CHIRP Python not installed. apt/pip install chirp, or download .img on a PC and upload it in the dashboard.", file=sys.stderr)
+    print(
+        "CHIRP Python not installed. apt/pip install chirp, or download .img on a PC and upload it in the dashboard.",
+        file=sys.stderr,
+    )
     print(str(e), file=sys.stderr)
     sys.exit(1)
 
-# Resolve a concrete UV-5R class from the directory if needed.
-Radio = getattr(baofeng_uv5r, "UV5R", None) or getattr(baofeng_uv5r, "BaofengUV5R", None)
 if Radio is None:
-    # Fall back: first matching registered class
     matches = [c for n, c in directory.DRV_TO_RADIO.items() if "UV-5R" in n or "UV5R" in n]
     if not matches:
-        print("No UV-5R driver in this CHIRP install", file=sys.stderr)
+        print("No UV-5R / BaofengUV5R driver in this CHIRP install", file=sys.stderr)
+        if err is not None:
+            print(str(err), file=sys.stderr)
         sys.exit(1)
     Radio = matches[0]
 

@@ -25,7 +25,10 @@ pub struct CfgAioc {
     pub usb_vid: String,
     pub usb_pid: String,
     pub hangtime_ms: u32,
-    /// 0 = beacon off. Morse/CW courtesy over PTT when idle.
+    /// Explicit opt-in for Morse beacon TX. Default false so an existing
+    /// `beacon_interval_secs > 0` in config.toml never transmits by itself.
+    pub beacon_enabled: bool,
+    /// Interval when `beacon_enabled` and `mode = "beacon"`. 0 = never.
     pub beacon_interval_secs: u32,
     pub beacon_text: String,
     /// 0 = off. Periodic TX burst then listen for repeater hang/tail.
@@ -92,6 +95,8 @@ pub struct CfgAiocDto {
     #[serde(default = "default_hangtime_ms")]
     pub hangtime_ms: u32,
     #[serde(default)]
+    pub beacon_enabled: bool,
+    #[serde(default)]
     pub beacon_interval_secs: u32,
     #[serde(default = "default_beacon_text")]
     pub beacon_text: String,
@@ -151,6 +156,7 @@ impl Default for CfgAiocDto {
             usb_vid: default_usb_vid(),
             usb_pid: default_usb_pid(),
             hangtime_ms: default_hangtime_ms(),
+            beacon_enabled: false,
             beacon_interval_secs: 0,
             beacon_text: default_beacon_text(),
             tail_test_interval_secs: 0,
@@ -321,6 +327,7 @@ pub fn apply_aioc_patch(src: CfgAiocDto) -> Result<CfgAioc, String> {
         usb_vid: vid,
         usb_pid: pid,
         hangtime_ms: src.hangtime_ms,
+        beacon_enabled: src.beacon_enabled,
         beacon_interval_secs: src.beacon_interval_secs.min(86_400),
         beacon_text: src.beacon_text.trim().chars().take(64).collect(),
         tail_test_interval_secs: src.tail_test_interval_secs.min(86_400),
@@ -371,6 +378,18 @@ mod tests {
         assert_eq!(cfg.bridge_issi, 900_001);
         assert_eq!(cfg.radio_profile, "baofeng_uv5r");
         assert_eq!(cfg.rf_build_profile, "amateur");
+        assert!(!cfg.beacon_enabled);
+    }
+
+    #[test]
+    fn beacon_interval_alone_does_not_enable_tx() {
+        let mut dto = CfgAiocDto::default();
+        dto.beacon_interval_secs = 10;
+        dto.beacon_text = "VVV DE FLOW".into();
+        dto.mode = "beacon".into();
+        let cfg = apply_aioc_patch(dto).unwrap();
+        assert!(!cfg.beacon_enabled);
+        assert_eq!(cfg.beacon_interval_secs, 10);
     }
 
     #[test]
