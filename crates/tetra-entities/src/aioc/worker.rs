@@ -490,7 +490,7 @@ impl AiocWorker {
                                 "parrot — rms={last_rms:.3} thr={open_thr:.3} (near VOX — raise HT volume if COS stays off)"
                             ),
                             _ => format!(
-                                "parrot (loro) — wait for audio · thr={open_thr:.3} · PTT {}",
+                                "parrot (loro) — wait for audio · thr={open_thr:.3} · gain×{RX_GAIN:.0} · PTT {}",
                                 sess.ptt.backend_label()
                             ),
                         };
