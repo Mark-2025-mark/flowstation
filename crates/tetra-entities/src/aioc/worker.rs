@@ -179,15 +179,17 @@ impl AiocWorker {
             let last_rms = audio::rms(&samples);
 
             let hw_cos = sess.ptt.read_hw_cos();
+            let vox_open = if cos_latched {
+                last_rms >= VOX_OFF
+            } else {
+                last_rms >= VOX_ON
+            };
+            // `hw` alone is a trap on stock AIOC+HT without SPK-COS / VCOS enabled:
+            // HID often returns Some(false) forever, so parrot never records. Treat
+            // asserted HID COS as busy, otherwise fall back to audio energy (same as vox).
             let cos = match aioc.cos_source.as_str() {
-                "hw" => hw_cos.unwrap_or(last_rms >= VOX_ON),
-                "vox" => {
-                    if cos_latched {
-                        last_rms >= VOX_OFF
-                    } else {
-                        last_rms >= VOX_ON
-                    }
-                }
+                "hw" => hw_cos == Some(true) || vox_open,
+                "vox" => vox_open,
                 _ => false,
             };
             cos_latched = cos;
@@ -320,7 +322,13 @@ impl AiocWorker {
                     } else if mode == "crossband" {
                         note = "crossband needs 2× AIOC (RX COS→TX PTT) — single AIOC runs as parrot".into();
                     } else {
-                        note = "parrot (loro) — record on COS, TX after hangtime".into();
+                        note = if !cos && last_rms >= VOX_ON * 0.5 {
+                            format!(
+                                "parrot — audio rms={last_rms:.3} but COS idle (set COS=vox; RT3S must be analog + volume up)"
+                            )
+                        } else {
+                            "parrot (loro) — record on COS/VOX, TX after hangtime".into()
+                        };
                     }
                 }
                 "beacon" => {
