@@ -17,8 +17,17 @@ use super::status::{AiocRuntimeStatus, set_status};
 
 const CHUNK: usize = 320; // 40 ms @ 8 kHz
 // Soft thresholds: HT speaker → AIOC is often quiet even with the green RX LED on.
-const VOX_ON: f32 = 0.018;
+// Open must sit well above RT3S key-up / squelch-tail transients (~0.018-0.020 seen live)
+// and idle noise (~0.002-0.009); real voice opens at 0.06+ (peak 0.66). Close keeps
+// its lower threshold for hysteresis.
+const VOX_ON: f32 = 0.030;
 const VOX_OFF: f32 = 0.010;
+/// Parrot/bridge: ignore VOX/COS for this long after PTT OFF (squelch tail / key-up transient).
+const POST_TX_LOCKOUT_MS: u64 = 1500;
+/// Parrot/bridge: recordings shorter than this are discarded (no TX).
+const MIN_RECORD_SECS: f32 = 0.8;
+/// Parrot/bridge: recordings whose peak RMS is below this are discarded (no TX).
+const MIN_PEAK_RMS: f32 = 0.05;
 const MAX_RECORD_SECS: f32 = 90.0;
 
 pub fn spawn_aioc_worker(cfg: SharedConfig) -> Option<thread::JoinHandle<()>> {
@@ -70,6 +79,8 @@ impl AiocWorker {
         let mut tail_deadline = Instant::now();
         let mut cos_latched = false;
         let mut rec_peak: f32 = 0.0;
+        let mut lockout_until: Option<Instant> = None;
+        let mut was_tx = false;
         let mut tx_count: u64 = 0;
         let mut last_enabled = false;
         let mut last_mode = String::new();
@@ -194,8 +205,24 @@ impl AiocWorker {
             }
             let last_rms = audio::rms(&samples);
 
-            let hw_cos = sess.ptt.read_hw_cos();
-            let vox_open = if cos_latched {
+            // Parrot-style modes must never hear their own TX (or the RT3S key-up / squelch
+            // tail right after it): gate COS/VOX while playing and for a lockout after PTT OFF.
+            let gate_mode = matches!(aioc.mode.as_str(), "parrot" | "bridge" | "crossband");
+            let tx_now = matches!(phase, Phase::Playing | Phase::TailTx);
+            if gate_mode && was_tx && !tx_now {
+                lockout_until = Some(Instant::now() + Duration::from_millis(POST_TX_LOCKOUT_MS));
+            }
+            was_tx = tx_now;
+            let gated = gate_mode
+                && (tx_now || lockout_until.is_some_and(|t| Instant::now() < t));
+            if !gated {
+                lockout_until = None;
+            }
+
+            let hw_cos = if gated { None } else { sess.ptt.read_hw_cos() };
+            let vox_open = if gated {
+                false
+            } else if cos_latched {
                 last_rms >= VOX_OFF
             } else {
                 last_rms >= VOX_ON
@@ -253,6 +280,8 @@ impl AiocWorker {
                             sess.ptt.set_ptt(true);
                             let _ = sess.playback.write_samples(&dl);
                             sess.ptt.set_ptt(false);
+                            lockout_until =
+                                Some(Instant::now() + Duration::from_millis(POST_TX_LOCKOUT_MS));
                             tx_count = tx_count.saturating_add(1);
                         }
                     }
@@ -291,7 +320,10 @@ impl AiocWorker {
                                     peak_rms = rec_peak,
                                     "AIOC parrot record end"
                                 );
-                                if record.len() > SAMPLE_RATE as usize / 5 {
+                                if record_acceptable(
+                                    record.len() as f32 / SAMPLE_RATE as f32,
+                                    rec_peak,
+                                ) {
                                     if mode == "bridge"
                                         && aioc.bridge_tetra_local
                                         && aioc.bridge_analog_to_tetra
@@ -304,6 +336,11 @@ impl AiocWorker {
                                     phase = Phase::Playing;
                                     tx_count = tx_count.saturating_add(1);
                                 } else {
+                                    info!(
+                                        secs = record.len() as f32 / SAMPLE_RATE as f32,
+                                        peak_rms = rec_peak,
+                                        "AIOC parrot record discarded"
+                                    );
                                     record.clear();
                                     phase = Phase::Idle;
                                 }
@@ -465,6 +502,11 @@ impl AiocWorker {
     }
 }
 
+/// Parrot/bridge gate: a recording is only worth transmitting if it is long and strong enough.
+fn record_acceptable(secs: f32, peak_rms: f32) -> bool {
+    secs >= MIN_RECORD_SECS && peak_rms >= MIN_PEAK_RMS
+}
+
 fn phase_name(p: Phase) -> &'static str {
     match p {
         Phase::Idle => "idle",
@@ -502,4 +544,27 @@ fn tone_pcm(freq: f64, n: usize) -> Vec<i16> {
         out.push((s * 0.3 * i16::MAX as f64) as i16);
     }
     out
+}
+
+#[cfg(test)]
+mod gating_tests {
+    use super::*;
+
+    #[test]
+    fn thresholds_sane() {
+        // Live: tail/key-up transient ~0.020, idle noise <=0.009, real voice >=0.06.
+        assert!(VOX_ON > 0.020 * 1.2);
+        assert!(VOX_ON < 0.06);
+        assert!(VOX_OFF < VOX_ON && VOX_OFF > 0.009);
+    }
+
+    #[test]
+    fn short_or_weak_records_are_discarded() {
+        assert!(record_acceptable(1.49, 0.66)); // the first real voice record
+        assert!(!record_acceptable(0.33, 0.019)); // squelch tail loop from 21:38
+        assert!(!record_acceptable(0.41, 0.021));
+        assert!(!record_acceptable(0.79, 0.66)); // too short
+        assert!(!record_acceptable(2.0, 0.049)); // too weak
+        assert!(record_acceptable(0.8, 0.05));
+    }
 }
