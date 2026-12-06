@@ -132,34 +132,41 @@ if [[ $build_rc -ne 0 ]]; then
   exit "$build_rc"
 fi
 
-echo "==> restart service"
-restarted=0
-for unit in flowstation tetra bluestation-bs miurastation; do
-  if systemctl list-unit-files --type=service 2>/dev/null | grep -qE "^${unit}\\.service"; then
-    systemctl restart "$unit"
-    systemctl --no-pager -l status "$unit" || true
-    restarted=1
-    break
-  fi
-done
-if [[ $restarted -eq 0 ]]; then
-  # Active unit under another name?
-  if systemctl is-active --quiet bluestation-bs 2>/dev/null; then
-    systemctl restart bluestation-bs
-    restarted=1
-  elif systemctl is-active --quiet tetra 2>/dev/null; then
-    systemctl restart tetra
-    restarted=1
-  fi
+echo "==> ensure flowstation.service (Tetra Live Monitor needs this unit name)"
+BIN="$FLOW_DIR/target/release/bluestation-bs"
+if [[ -f "$FLOW_DIR/contrib/systemd/flowstation.service" ]]; then
+  tmp=$(mktemp)
+  sed \
+    -e "s|/root/flowstation/target/release/bluestation-bs|$BIN|g" \
+    -e "s|/root/flowstation/config.toml|$FLOW_DIR/config.toml|g" \
+    -e "s|WorkingDirectory=/root/flowstation|WorkingDirectory=$FLOW_DIR|g" \
+    "$FLOW_DIR/contrib/systemd/flowstation.service" > "$tmp"
+  install -m 644 "$tmp" /etc/systemd/system/flowstation.service
+  rm -f "$tmp"
+  systemctl daemon-reload
+  systemctl enable flowstation.service 2>/dev/null || true
 fi
-if [[ $restarted -eq 0 ]]; then
-  BIN="$FLOW_DIR/target/release/bluestation-bs"
-  echo "No flowstation/tetra/bluestation-bs systemd unit found."
-  echo "Binary: $BIN"
-  echo "Start example:"
-  echo "  $BIN $FLOW_DIR/config.toml"
-  echo "Or install unit: cp contrib/systemd/bluestation-bs.service /etc/systemd/system/tetra.service"
+
+echo "==> restart FlowStation (stop SDR competitors first)"
+for unit in tmo miurastation bluestation-bs tetra dmr-tier3.target; do
+  systemctl stop "$unit" 2>/dev/null || true
+done
+pkill -x bluestation-bs 2>/dev/null || true
+pkill -x miurastation 2>/dev/null || true
+sleep 1
+systemctl reset-failed flowstation.service 2>/dev/null || true
+if systemctl start flowstation.service 2>/dev/null; then
+  systemctl --no-pager -l status flowstation.service || true
+else
+  echo "Could not start flowstation.service — run: bash contrib/aioc/activate-flow-for-tlm.sh" >&2
+fi
+
+# Point TLM selector at Flow so DASH FLOW unlocks without a manual switch
+if [[ -d /opt/tetra-live-monitor ]]; then
+  printf '%s\n' '{"station":"flowstation"}' > /opt/tetra-live-monitor/active-station.json
 fi
 
 echo "==> done. Dashboard: AIOC Walkie (presets + live RMS), Codeplug Convert."
+echo "    TLM DASH FLOW needs flowstation.service active (not nohup)."
+echo "    Quick unlock without rebuild: bash contrib/aioc/activate-flow-for-tlm.sh"
 echo "    Bridge ACELP needs this asterisk build + an active local group call (bridge_gssi)."
