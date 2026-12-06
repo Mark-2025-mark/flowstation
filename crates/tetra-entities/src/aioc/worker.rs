@@ -16,10 +16,24 @@ use super::ptt::PttCos;
 use super::status::{AiocRuntimeStatus, set_status};
 
 const CHUNK: usize = 320; // 40 ms @ 8 kHz
-// Soft thresholds: HT speaker → AIOC is often quiet even with the green RX LED on.
-const VOX_ON: f32 = 0.018;
-const VOX_OFF: f32 = 0.010;
+// HT speaker → AIOC mic is usually very quiet (idle ~0.002 raw). Gain helps
+// recording level; VOX opens on a small absolute lift above the noise floor.
+const RX_GAIN: f32 = 10.0;
+const VOX_OPEN_DELTA: f32 = 0.010; // after gain
+const VOX_CLOSE_DELTA: f32 = 0.004;
+const VOX_ABS_ON: f32 = 0.008;
+const VOX_ABS_OFF: f32 = 0.004;
 const MAX_RECORD_SECS: f32 = 90.0;
+
+fn apply_rx_gain(samples: &mut [i16], gain: f32) {
+    if (gain - 1.0).abs() < 0.01 {
+        return;
+    }
+    for s in samples {
+        let v = (*s as f32 * gain).round();
+        *s = v.clamp(i16::MIN as f32, i16::MAX as f32) as i16;
+    }
+}
 
 pub fn spawn_aioc_worker(cfg: SharedConfig) -> Option<thread::JoinHandle<()>> {
     match thread::Builder::new()
@@ -69,6 +83,8 @@ impl AiocWorker {
         let mut beacon_deadline = Instant::now();
         let mut tail_deadline = Instant::now();
         let mut cos_latched = false;
+        let mut noise_ema: f32 = 0.0;
+        let mut speech_peak: f32 = 0.0;
         let mut tx_count: u64 = 0;
         let mut last_enabled = false;
         let mut last_mode = String::new();
@@ -191,17 +207,40 @@ impl AiocWorker {
                 session = None;
                 continue;
             }
+            let mut samples = samples;
+            apply_rx_gain(&mut samples, RX_GAIN);
             let last_rms = audio::rms(&samples);
 
-            let hw_cos = sess.ptt.read_hw_cos();
-            let vox_open = if cos_latched {
-                last_rms >= VOX_OFF
+            // Track quiet-channel energy (after gain) so soft HT audio still opens COS.
+            if !cos_latched {
+                noise_ema = if noise_ema <= 0.0 {
+                    last_rms
+                } else {
+                    noise_ema * 0.96 + last_rms * 0.04
+                };
+            }
+            let open_thr = (noise_ema + VOX_OPEN_DELTA).max(VOX_ABS_ON);
+            let close_thr = (noise_ema + VOX_CLOSE_DELTA).max(VOX_ABS_OFF).min(open_thr);
+            // Peak-relative release: after loud speech (rms 0.4–0.7) HT squelch hiss
+            // often sits above a fixed VOX_OFF and would stick forever in "recording".
+            if last_rms >= open_thr {
+                speech_peak = speech_peak.max(last_rms);
             } else {
-                last_rms >= VOX_ON
+                speech_peak *= 0.995;
+            }
+            let peak_hold = (speech_peak * 0.22).max(close_thr);
+            let vox_open = if cos_latched {
+                last_rms >= peak_hold
+            } else {
+                last_rms >= open_thr
             };
+            if !vox_open {
+                speech_peak = 0.0;
+            }
             // `hw` alone is a trap on stock AIOC+HT without SPK-COS / VCOS enabled:
             // HID often returns Some(false) forever, so parrot never records. Treat
             // asserted HID COS as busy, otherwise fall back to audio energy (same as vox).
+            let hw_cos = sess.ptt.read_hw_cos();
             let cos = match aioc.cos_source.as_str() {
                 "hw" => hw_cos == Some(true) || vox_open,
                 "vox" => vox_open,
@@ -335,12 +374,26 @@ impl AiocWorker {
                     } else if mode == "crossband" {
                         note = "crossband needs 2× AIOC (RX COS→TX PTT) — single AIOC runs as parrot".into();
                     } else {
-                        note = if !cos && last_rms >= VOX_ON * 0.5 {
-                            format!(
-                                "parrot — audio rms={last_rms:.3} but COS idle (set COS=vox; RT3S must be analog + volume up)"
-                            )
-                        } else {
-                            "parrot (loro) — record on COS/VOX, TX after hangtime".into()
+                        note = match phase {
+                            Phase::Hang => format!(
+                                "parrot — hang {:.0} ms then TX · buf {:.1}s · rms={last_rms:.3}",
+                                aioc.hangtime_ms as f32,
+                                record.len() as f32 / SAMPLE_RATE as f32,
+                                last_rms
+                            ),
+                            Phase::Playing => format!(
+                                "parrot — TX playing · rms={last_rms:.3} · PTT on"
+                            ),
+                            Phase::Recording => format!(
+                                "parrot — recording · rms={last_rms:.3} · {:.1}s (unkey to hang→TX)",
+                                record.len() as f32 / SAMPLE_RATE as f32
+                            ),
+                            _ if !cos && last_rms >= open_thr * 0.6 => format!(
+                                "parrot — rms={last_rms:.3} thr={open_thr:.3} (near VOX — raise HT volume if COS stays off)"
+                            ),
+                            _ => format!(
+                                "parrot (loro) — wait for audio · thr={open_thr:.3} (gain×{RX_GAIN:.0})"
+                            ),
                         };
                     }
                 }
@@ -394,7 +447,7 @@ impl AiocWorker {
                             }
                         }
                         Phase::TailListen => {
-                            if last_rms >= VOX_ON {
+                            if last_rms >= open_thr {
                                 note = format!("tail detected (rms={last_rms:.3})");
                             }
                             if Instant::now() >= tail_deadline {

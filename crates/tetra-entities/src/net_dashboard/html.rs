@@ -7581,7 +7581,7 @@ async function loadAioc(silent){
     const rms=(typeof rt.last_rms==='number')?rt.last_rms:null;
     setTxt('aioc-rms',rms!=null?rms.toFixed(3):'—');
     const bar=document.getElementById('aioc-rms-bar');
-    if(bar && rms!=null){bar.style.width=Math.min(100, Math.round(rms*400))+'%';bar.style.background=rms>=0.018?'var(--ok)':'var(--accent)';}
+    if(bar && rms!=null){bar.style.width=Math.min(100, Math.round(rms*250))+'%';bar.style.background=rt.cos_active?'var(--ok)':(rms>=0.008?'var(--warn,#b45309)':'var(--accent)');}
     setTxt('aioc-txc',rt.tx_count!=null?String(rt.tx_count):'—');
     const notes=document.getElementById('aioc-probe-notes');
     if(notes){
