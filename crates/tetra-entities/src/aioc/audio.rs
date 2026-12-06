@@ -128,22 +128,39 @@ pub fn card_looks_like_aioc(line: &str) -> bool {
         || (u.contains("1209") && u.contains("7388"))
 }
 
-/// Prefer configured device, else first ALSA card matching AIOC / All-In-One-Cable.
-pub fn resolve_alsa_device(configured: &str, alsa_cards: &[String]) -> String {
+/// Prefer configured device, else first ALSA card matching AIOC / All-In-One-Cable / USB id.
+/// Returns `None` instead of `"default"` so the worker does not silently capture the wrong card.
+pub fn resolve_alsa_device(configured: &str, alsa_cards: &[String]) -> Option<String> {
     let c = configured.trim();
     if !c.is_empty() {
-        return c.to_string();
+        return Some(c.to_string());
     }
     for card in alsa_cards {
         if card_looks_like_aioc(card) {
             if let Some(idx) = card.split_whitespace().next().and_then(|s| s.parse::<u32>().ok()) {
-                return format!("plughw:{idx},0");
+                return Some(format!("plughw:{idx},0"));
             }
         }
     }
-    // Never guess SX1255 / Headphones — force an explicit override instead.
+    if let Some(idx) = find_card_index_by_usb("1209", "7388") {
+        return Some(format!("plughw:{idx},0"));
+    }
     warn!("AIOC: no All-In-One-Cable / AIOC ALSA card found — set alsa_device (e.g. plughw:3,0)");
-    "default".into()
+    None
+}
+
+/// Match `/proc/asound/cardN/usbid` (e.g. `1209:7388`) when the card name is generic USB Audio.
+fn find_card_index_by_usb(vid: &str, pid: &str) -> Option<u32> {
+    let want = format!("{}:{}", vid.to_ascii_lowercase(), pid.to_ascii_lowercase());
+    for idx in 0..32u32 {
+        let path = format!("/proc/asound/card{idx}/usbid");
+        if let Ok(id) = std::fs::read_to_string(&path) {
+            if id.trim().eq_ignore_ascii_case(&want) {
+                return Some(idx);
+            }
+        }
+    }
+    None
 }
 
 /// RMS of s16 samples (0..1 approx).
@@ -168,14 +185,19 @@ mod tests {
         let line = " 3 [AllInOneCable  ]: USB-Audio - All-In-One-Cable";
         assert!(card_looks_like_aioc(line));
         let cards = vec![line.to_string()];
-        assert_eq!(resolve_alsa_device("", &cards), "plughw:3,0");
+        assert_eq!(resolve_alsa_device("", &cards).as_deref(), Some("plughw:3,0"));
     }
 
     #[test]
     fn configured_device_wins() {
         assert_eq!(
-            resolve_alsa_device("plughw:3,0", &[" 1 [SX1255]".into()]),
-            "plughw:3,0"
+            resolve_alsa_device("plughw:3,0", &[" 1 [SX1255]".into()]).as_deref(),
+            Some("plughw:3,0")
         );
+    }
+
+    #[test]
+    fn no_guess_default_card() {
+        assert_eq!(resolve_alsa_device("", &[" 0 [Headphones]".into()]), None);
     }
 }

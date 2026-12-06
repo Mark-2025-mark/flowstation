@@ -16,8 +16,9 @@ use super::ptt::PttCos;
 use super::status::{AiocRuntimeStatus, set_status};
 
 const CHUNK: usize = 320; // 40 ms @ 8 kHz
-const VOX_ON: f32 = 0.045;
-const VOX_OFF: f32 = 0.025;
+// Soft thresholds: HT speaker → AIOC is often quiet even with the green RX LED on.
+const VOX_ON: f32 = 0.018;
+const VOX_OFF: f32 = 0.010;
 const MAX_RECORD_SECS: f32 = 90.0;
 
 pub fn spawn_aioc_worker(cfg: SharedConfig) -> Option<thread::JoinHandle<()>> {
@@ -113,7 +114,21 @@ impl AiocWorker {
                     thread::sleep(Duration::from_millis(800));
                     continue;
                 }
-                let device = audio::resolve_alsa_device(&aioc.alsa_device, &probe.alsa_cards);
+                let Some(device) =
+                    audio::resolve_alsa_device(&aioc.alsa_device, &probe.alsa_cards)
+                else {
+                    set_status(AiocRuntimeStatus {
+                        running: true,
+                        enabled: true,
+                        mode: aioc.mode.clone(),
+                        state: "waiting_alsa".into(),
+                        usb_present: probe.usb_present,
+                        note: "USB seen but no AIOC sound card — check `cat /proc/asound/cards` and set ALSA device (do not use the system default)".into(),
+                        ..Default::default()
+                    });
+                    thread::sleep(Duration::from_millis(800));
+                    continue;
+                };
                 match open_session(&aioc.ptt_method, &device, &probe.hidraw_paths, &probe.tty_acm_paths)
                 {
                     Ok(s) => {
