@@ -185,7 +185,9 @@ fn default_ptt_method() -> String {
     "cm108".to_string()
 }
 fn default_cos_source() -> String {
-    "hw".to_string()
+    // VOX works on stock AIOC+HT without G1LRO SPK-COS / firmware VCOS.
+    // `hw` still falls back to VOX in the worker when HID COS never asserts.
+    "vox".to_string()
 }
 fn default_usb_vid() -> String {
     "1209".to_string()

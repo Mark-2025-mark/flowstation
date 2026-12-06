@@ -894,7 +894,7 @@ voice_service = true
 # enabled = false
 # mode = "parrot"                 # listen | parrot | beacon | tail_test | bridge | crossband
 # ptt_method = "cm108"            # or "serial" (DTR/RTS on ttyACM)
-# cos_source = "hw"               # hw | vox | none
+# cos_source = "vox"              # vox (recommended) | hw (HID/SPK COS, falls back to vox) | none
 # alsa_device = ""                # empty = auto
 # usb_vid = "1209"
 # usb_pid = "7388"

@@ -77,6 +77,7 @@ EMI tip: UV-5R + stock whip can upset USB on TX — ferrite / lower power / coun
 | DMR path | AIOC only hears/speaks **decoded speaker audio** — no slot/TG/ID/color code |
 | Programming | **Not via AIOC serial.** RT3S uses its OEM USB cable (USB inside the radio / CPS). Keep the Retevis cable for codeplugs |
 | Best uses | (1) Analog FM channel with AIOC for parrot/crossband; (2) DMR as a normal handheld while UV-5R+AIOC runs the Pi node; (3) with a **second AIOC**, analog crossband UV-5R ↔ RT3S |
+| Parrot tip | RT3S must be on an **analog** channel (not DMR), volume up, same freq as the talker. Set `cos_source = "vox"` (default). AIOC parrot is **not** the SXceiver PMR Repeater page |
 
 ### Recommended station layout
 
@@ -186,7 +187,7 @@ Optional HW-COS (G1LRO):
 enabled = true
 mode = "parrot"              # listen | parrot | beacon | tail_test | bridge | crossband
 ptt_method = "cm108"         # or "serial"
-cos_source = "hw"            # hw | vox | none
+cos_source = "vox"           # vox (recommended) | hw (HID/SPK COS + VOX fallback) | none
 alsa_device = ""             # empty = auto-detect
 usb_vid = "1209"
 usb_pid = "7388"
