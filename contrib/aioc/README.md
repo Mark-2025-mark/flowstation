@@ -154,6 +154,20 @@ Yes, FlowStation can orchestrate: probe USB DFU → backup → install RadioFoun
 
 Rebuild FlowStation after pulling this code (`cargo build --release -j1`, keep `--features asterisk` if you already use SIP).
 
+## Parrot hears audio (RMS moves) but never TX
+
+Usually **COS stays off** because HT→AIOC mic level is too low for software VOX.
+
+1. RT3S on **analog** channel, **volume UP**, walkie **VOX OFF**.
+2. Boost capture (no rebuild):
+
+```bash
+sudo bash contrib/aioc/boost-aioc-capture.sh
+# AIOC Walkie → Advanced → ALSA device = aiocgain → Save
+```
+
+3. After pulling a build with RX gain + adaptive VOX, COS should open when the other HT talks (state → recording → hang → TX).
+
 ## Tetra Live Monitor (port 5000) — DASH FLOW
 
 TLM only unlocks **DASH FLOW** / `/flow-iframe/` when **`flowstation.service`** (or `miurastation.service`) is **systemd-active**. Starting with `nohup ./bluestation-bs …` leaves the message:
