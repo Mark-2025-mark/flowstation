@@ -1,0 +1,39 @@
+# FlowStation unit name expected by Tetra Live Monitor (DASH FLOW / flow-iframe).
+# TLM only unlocks the native dashboard when this unit (or miurastation.service)
+# is systemd-active — a nohup/manual bluestation-bs does NOT count.
+#
+# Install on the Pi:
+#   sudo bash contrib/aioc/activate-flow-for-tlm.sh
+# Or manually:
+#   sudo cp contrib/systemd/flowstation.service /etc/systemd/system/
+#   # edit WorkingDirectory / ExecStart paths if needed
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now flowstation.service
+
+[Unit]
+Description=FlowStation TETRA base station (bluestation-bs)
+Documentation=https://github.com/razvanzeces/flowstation
+After=network-online.target
+Wants=network-online.target
+# Only one SX1255 owner at a time.
+Conflicts=tmo.service miurastation.service bluestation-bs.service dmr-tier3.target
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/root/flowstation
+Environment=RUST_LOG=info
+# Soft USB reset before start (helps "Too late to produce TX block" after soft restarts).
+ExecStartPre=/bin/sh -c 'for dev in /sys/bus/usb/devices/*/idVendor; do dir=$(dirname "$dev"); [ -f "$dir/authorized" ] && echo 0 > "$dir/authorized" && sleep 0.5 && echo 1 > "$dir/authorized"; done; sleep 1'
+ExecStart=/root/flowstation/target/release/bluestation-bs /root/flowstation/config.toml
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=10
+# Real-time PHY scheduling when permitted.
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=73
+
+[Install]
+WantedBy=multi-user.target

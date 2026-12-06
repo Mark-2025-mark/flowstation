@@ -154,6 +154,20 @@ Yes, FlowStation can orchestrate: probe USB DFU → backup → install RadioFoun
 
 Rebuild FlowStation after pulling this code (`cargo build --release -j1`, keep `--features asterisk` if you already use SIP).
 
+## Tetra Live Monitor (port 5000) — DASH FLOW
+
+TLM only unlocks **DASH FLOW** / `/flow-iframe/` when **`flowstation.service`** (or `miurastation.service`) is **systemd-active**. Starting with `nohup ./bluestation-bs …` leaves the message:
+
+> Solo disponible cuando FLOWSTATION / MIURASTATION es la estación activa
+
+Without a rebuild:
+
+```bash
+cd /root/flowstation
+sudo bash contrib/aioc/activate-flow-for-tlm.sh
+# then refresh http://<pi>:5000/flow-dash  (or /flow-iframe/)
+```
+
 ## Pi install / full update (low RAM)
 
 One shot (swap ~2G, `cargo -j1 --features asterisk`, restart):
